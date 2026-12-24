@@ -5,7 +5,7 @@ import {countAt,duration,total} from './starlink.js'
 // Compact landscape artboard. Draw and hit-test in the same safe-area coordinates.
 const white='#fff',silver='#d6dce3',muted='#b4bbc2',line='#ffffff46',green='#86f5cf'
 const handled=new Set(['home','difficulty','map','brief','result','help','explore','medals','archive','card'])
-export function deck({c,W,H,m,txt,mid,tag,btn,hit,rect,grad,arrow,ring,star,stars,cover,wordmark,lines,t,N,badge}){
+export function deck({c,W,H,m,txt,mid,tag,btn,hit,rect,grad,arrow,ring,star,stars,cover,wordmark,sound,lines,t,N,badge}){
  const {screen,log,level,stage:n,lang,age}=m
  if(!handled.has(screen))return false
  const r=log.runs[level],a=n-1,course=courses[a],mode=N(modesU[level]),en=lang==='en'
@@ -36,13 +36,14 @@ export function deck({c,W,H,m,txt,mid,tag,btn,hit,rect,grad,arrow,ring,star,star
    rect(0,H*.37,W,H*.63,grad(0,H*.37,0,H,'#0000','#0005','#000c'))
    wordmark(M,47,1.17)
    const nav=[['explore',t('自由视角','EXPLORE')],['medals',t('成就','AWARDS')],['archive',t('我的证书','CERTIFICATES')],['help',t('飞行指南','FLIGHT GUIDE')]]
-   const start=M+234,space=end-140-(m.full?98:0)-start
+   const start=M+234,soundX=end-140-(m.full?98:0)-102,space=soundX-start
    let pos=start
    nav.forEach(([id,label],i)=>{
      const width=space*[.23,.19,.30,.28][i]
      mid(label,pos+width/2,55,23,white,600,width-20)
      hit(id,label,pos,8,width,94);pos+=width
    })
+   sound(soundX,6,98,98)
    if(m.full){
      const u=end-188
      for(const dx of [-1,1])for(const dy of [-1,1]){
@@ -249,7 +250,7 @@ export function deck({c,W,H,m,txt,mid,tag,btn,hit,rect,grad,arrow,ring,star,star
    const notes=[
     [t('左手控制方向','Steer on the left'),t('按住左侧再拖动，摇杆从落指处出现。轻推微调，提前松手消除惯性。','Touch the left control area and drag to steer. Move gently for fine adjustments and release early.')],
     [t('右手控制推力与动作','Throttle and actions'),t('上下滑动右侧滑条，松手回中。按提示点火、分离或部署。不同难度显示相应控件。','Slide up or down on the right, then release to center. Tap on cue to ignite, separate or deploy. Controls vary by difficulty.')],
-    [t('目标与复盘','Scoring and replays'),t('每关一星就能继续，另两星看精度和操作。难度独立存档。演示和回退练习不计分。','One star unlocks the next flight. Earn two more for precision and technique. Each difficulty saves separately. Demos and practice are unranked.')],
+    [t('目标与复盘','Scoring and replays'),t('每关一星就能继续，另两星看精度和操作。难度独立存档。演示和回退练习不计分。暂停可开关音效。','One star to advance, two more for precision and technique. Each mode saves separately. Demos and practice are unranked. Pause to toggle sound.')],
     [t('关于 SpaceU','About SpaceU'),t('独立制作的虚拟飞行游戏。T+ 按第 16 飞时间表压缩。轨迹与速度为游戏模拟，进度只保存在本机浏览器。','Independent game with simulated flight data and a compressed Flight 16 timeline. Progress and pilot name stay in this browser.')]
    ]
    notes.forEach(([label,s],i)=>{

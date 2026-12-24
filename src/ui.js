@@ -82,6 +82,22 @@ export function paint(c,W,H,m){
    rect(x+(en?80:30),y+36,21,1,fg)
    hit('lang',t('切换到英文','Switch to Chinese'),x+12,y,100,42)
  }
+ function sound(x,y,w,h,size=0){
+   const u=x+w/2,v=y+h/2,k=size?size/17:h/52
+   const muted=m.muted||m.audioUnavailable
+   if(size){
+     rect(x,y,w,h,'#03030366',2,'#ffffff6a')
+     mid(t('音效','Sound')+'   '+(muted?t('关','OFF'):t('开','ON')),u+size,v+1,size,fg,550,w-2*size-14)
+   }
+   c.save();c.translate(u-size*(en?2.85:2),v);c.scale(k,k)
+   path([-10,-3.5,-6,-3.5,-1,-8,-1,8,-6,3.5,-10,3.5,-10,-3.5],fg,1.65)
+   if(muted){
+     path([3,-3,9,3],fg,1.8);path([3,3,9,-3],fg,1.8)
+   }else for(const r of [6,10])ring(-1,0,r,fg,1.65,-.8,.8)
+   c.restore()
+   const label=m.audioUnavailable?t('音效不可用','Sound effects unavailable'):muted?t('开启音效','Unmute sound effects'):t('关闭音效','Mute sound effects')
+   hit('sound',label,x,y,w,h)
+ }
  function wordmark(x,y,k){
    c.save();c.translate(x,y);c.scale(k,k);c.transform(1,0,-.065,1,0,0)
    // Wide monoline letters with an orbital ascent continuing through the U.
@@ -110,8 +126,10 @@ export function paint(c,W,H,m){
      txt(name,xx+step/2,navY,slim?13.5:14,fg,600,'center',step-12,false,en?.4:1.4)
      hit(id,name,xx,navY-22,step,45)
    })
-   language()
+   const tap=m.touch?Math.min(88,Math.max(54,44/port.q)):54
+   sound(W-M-(!slim&&m.full?235:100)-tap,46-tap/2,tap,tap)
    if(!slim&&m.full)btn('full',t('全屏模式','FULL SCREEN'),W-M-229,26,119,40,'',13)
+   language()
    const has=log.attempts>0
    txt('DECEMBER 21–22, 2026     /     STARBASE, TX',x,y,slim?10.8:13.2,'#f5f5f5',500,'left',titleW,true,.5)
    const z=slim?56:Math.min(84,W*.062)
@@ -262,12 +280,18 @@ export function paint(c,W,H,m){
  }
  function pause(){
    shade('#000000aa')
-   const large=m.touch&&!slim&&port.height<560,hh=large?81:53,show=m.touch&&m.canVibrate
-   const opts=[['resume',t('继续飞行','Resume')],['retry',t('重新开始','Restart')],['map',t('飞行计划','Flight plan')],['home',t('返回首页','Home')]]
-   if(show)opts.splice(2,0,['haptics',t('触感反馈','Haptics')+'   '+(m.haptics?t('开','ON'):t('关','OFF'))])
+   const large=m.touch&&!slim&&port.height<560,show=m.touch&&m.canVibrate
+   const hh=m.touch?Math.min(99,Math.max(large?81:53,44/port.q)):53
+   const opts=[['resume',t('继续飞行','Resume')],['retry',t('重新开始','Restart')],['sound'],['map',t('飞行计划','Flight plan')],['home',t('返回首页','Home')]]
    const w=large?600:slim?360:435,h=126+opts.length*(hh+12),x=cx-w/2,y=cy-h/2
    panel(x,y,w,h);mid(t('飞行暂停','Flight paused'),cx,y+52,large?39:31)
-   opts.forEach(([id,label],j)=>btn(id,label,x+25,y+97+(hh+12)*j,w-50,hh,j===0?'go':'',large?26:17))
+   opts.forEach(([id,label],j)=>{
+     const u=x+25,v=y+97+(hh+12)*j,size=large?26:17
+     if(id!=='sound')return btn(id,label,u,v,w-50,hh,j===0?'go':'',size)
+     const width=show?(w-62)/2:w-50
+     sound(u,v,width,hh,size)
+     if(show)btn('haptics',t('触感反馈','Haptics')+'   '+(m.haptics?t('开','ON'):t('关','OFF')),u+width+12,v,width,hh,'',size)
+   })
  }
  function result(){
    const {s,outcome:o,practice}=m,g=guide(s,L),win=s.done==='win',why=mishaps[s.done]||mishaps.out
@@ -463,7 +487,7 @@ export function paint(c,W,H,m){
    const notes=[
      [t('01   八次接管','01   Eight handoffs'),t('从升空飞到星舰回收。每关一星就能继续，另两星看精度和操作。每档难度独立保存。','Fly from launch to ship catch. One star opens the next flight. Earn extras for precision and technique. Each difficulty saves separately.')],
      [t('02   瞄准绿圈','02   Aim for green'),m.touch?t('按住左下方任意位置，轻推微调。右侧滑动调推力，松手回中。动作键亮起时点按。','Drag from the lower left to steer. Slide on the right for thrust. Release to center. Tap the action when it lights up.'):t('方向用 A / D、W / S，推力用 ↑ / ↓，空格触发动作。点按微调，提前松手。','Steer with A / D and W / S. Use ↑ / ↓ for thrust and Space for actions. Tap gently and release early.')],
-     [t('03   随时复盘','03   Replay and practice'),m.touch?t('右上角切换机位或暂停。先看演示学操作，失利后可回退练习最后几秒，两者都不计分。','Tap the camera or pause icon at the top right. Watch a demo or rewind the last few seconds to practice. Neither affects scores.'):t('C 换视角，Esc 暂停，R 重飞，V 观景。演示显示操作过程，回退可练习最后几秒，两者都不计分。','C changes view, Esc pauses, R retries, V explores. Demos show live inputs. Rewind to practice the final seconds. Both are unranked.')],
+     [t('03   随时复盘','03   Replay and practice'),m.touch?t('右上角切换机位或暂停，可在暂停页开关音效。演示和回退练习都不计分。','Tap the camera to switch views. Pause to toggle sound. Demos and rewind practice are unranked.'):t('C 换视角，Esc 暂停，M 切换音效，R 重飞，V 观景。演示显示操作过程，回退可练习最后几秒，两者都不计分。','C changes view, Esc pauses, M toggles sound, R retries, V explores. Watch demo inputs or rewind to practice. Both are unranked.')],
      [t('04   游戏说明','04   About'),t('独立制作的虚拟飞行挑战。T+ 按第 16 飞时间表压缩。轨迹与速度为游戏模拟。进度和证书署名只保存在本机浏览器。','Unofficial arcade flight game. T+ follows a compressed Flight 16 timeline. Flight data is simulated. Progress and pilot name stay in this browser.')]
    ]
    notes.forEach(([k,s],j)=>{const yy=y+102+j*(slim?116:99);txt(k,x,yy,18,fg,700);lines(s,x,yy+33,w,slim?15:17,soft,slim?21:24)})
@@ -472,7 +496,7 @@ export function paint(c,W,H,m){
  }
  c.lineJoin='round';c.lineCap='round'
  const screens={home,difficulty,map:board,brief:board,play:hud,demo:hud,replay:hud,post:hud,pause,result,medals:achievements,archive,card:certificate,help,explore:tour}
- if(!(m.touch&&!slim&&port.height<560&&deck({c,W,H,m,txt,mid,tag,btn,hit,rect,grad,arrow,ring,star,stars,cover,wordmark,language,back,lines,t,N,badge})))screens[p]()
+ if(!(m.touch&&!slim&&port.height<560&&deck({c,W,H,m,txt,mid,tag,btn,hit,rect,grad,arrow,ring,star,stars,cover,wordmark,sound,lines,t,N,badge})))screens[p]()
  if(m.flash||m.storage===false&&p==='home'){
    const label=m.flash||t('存储不可用，进度仅本次有效','Storage blocked. Progress is temporary.')
    const w=Math.min(W-24,Math.max(220,label.length*(en?9:16)+38))

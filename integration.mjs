@@ -151,6 +151,18 @@ const world=source('world.js').replace(/new T\.WebGLRenderer\(\{[^}]+\}\)/,'glob
 assert.ok(world.includes('globalThis.fakeGPU'),'Renderer hook needs updating')
 const game=source('game.js').replace(/(['"])\.\/world\.js\1/,()=>"'"+moduleURL('world.js',world)+"'")
 assert.ok(game.includes('data:text/javascript'),'Missing world import')
+// Keep the graphics tests audio-device-independent. Exercise actual toggle
+// plumbing here. audio-test.mjs also inspects which buffers start and stop.
+const param=()=>({value:1,cancelScheduledValues:noop,setTargetAtTime:noop})
+const node={connect:noop,disconnect:noop}
+globalThis.AudioContext=class {
+ state='running';destination=node
+ get currentTime(){return now/1000}
+ createGain(){return {...node,gain:param()}}
+ createDynamicsCompressor(){return {...node,threshold:param(),ratio:param(),attack:param(),release:param(),knee:param()}}
+ createBuffer(_,length){return {getChannelData:()=>new Float32Array(length)}}
+ createBufferSource(){return {...node,playbackRate:param(),start:noop,stop(){this.onended?.()}}}
+}
 const {m}=await import(moduleURL('game.js',game))
 assert.ok(m,'game.js must export its model as m')
 function tick(n=1,seconds=dt){
@@ -378,6 +390,8 @@ async function probeTouch(){
    phase('play');assert.equal(m.input.x,x)
  }
  await click('pause','pause')
+ await click('sound','pause');assert.equal(m.muted,true)
+ await click('sound','pause');assert.equal(m.muted,false)
  assert.equal(captures.size,0,'Pause left a pointer captured')
  lift();reset()
  assert.equal(m.canVibrate,typeof navigator.vibrate==='function')
@@ -455,6 +469,11 @@ function checkHomeLanguage(expected){
  assert.ok(visibleText.has(expected==='zh'?'SpaceX 能做到。':'SpaceX can.'),'Wrong home language on screen')
 }
 checkHomeLanguage(lang)
+assert.ok(!m.muted&&!m.audioUnavailable)
+await click('sound','home')
+assert.equal(m.muted,true)
+key('keydown','KeyM');key('keyup','KeyM');tick()
+assert.ok(!m.muted&&!m.audioUnavailable)
 const beforeFilm=JSON.stringify(openLog())
 await click('separation','demo')
 assert.ok(m.s.stage===2&&m.s.eventT>=0)

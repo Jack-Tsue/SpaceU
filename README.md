@@ -1,6 +1,6 @@
 # SpaceU · SpaceX 能做到。Can U?
 
-打开 [dist/index.html](./dist/index.html) 即可游玩，不需要联网或安装开发工具。请使用支持 WebGL 2 和 DecompressionStream 的新版浏览器并开启硬件加速。手机建议用浏览器访问静态站点，横屏双手操作。系统的文件预览可能不执行脚本。也可以把该单文件作为静态网站首页。游戏不含音频。
+打开 [dist/index.html](./dist/index.html) 即可游玩，不需要联网或安装开发工具。请使用支持 WebGL 2 和 DecompressionStream 的新版浏览器并开启硬件加速。手机建议用浏览器访问静态站点，横屏双手操作。系统的文件预览可能不执行脚本。也可以把该单文件作为静态网站首页。音效随游戏内置，可离线播放。
 
 [![SpaceU 游戏预览，助推器、星舰猛禽发动机、星链部署和手机操控画面](./docs/SpaceU-Preview.jpg)](./docs/SpaceU-Preview.jpg)
 
@@ -32,6 +32,9 @@
 
 ## 操作
 
+- 首页或暂停页点扬声器，或按 M，开关音效。浏览器在首次点击或按键后启用声音。静音偏好保存在当前浏览器，切至后台会停止发声。手机的静音模式和媒体音量也会影响播放。
+- 轰鸣、喷流、风噪与热盾气流声随飞行状态变化。留意操作窗口的提示音和危险报警。第五关可听到舱门开合与 24 颗卫星逐一离舱，夹臂合拢和最终承重各有一次反馈。声音通过 Web Audio 实时合成，采用游戏化的机载听感。
+
 - A / D 或左右键控制方向，W / S 控制前后，↑ / ↓ 控制推力或阻力。按空格点火、分离、关机或部署。连续两个动作之间需要松开空格。按键按本关和难度显示。
 - 在左侧摇杆区按下即定位中心，小幅拖动微调。右手上下滑动油门，松手回中，点按两端可快速加减。分离、点火等动作键按关卡出现，进入窗口后高亮。摇杆、油门与动作键支持同时操作。转屏或切到后台会暂停飞行。设备支持振动时，暂停页可关闭反馈。
 - C 换机位，Esc 暂停或返回，R 重飞。主页按 H 看指南，按 V 进入自由视角，拖动旋转、滚轮或双指缩放，1–9 切换预设，P 导出照片。支持浏览器全屏时可按 F。
@@ -46,7 +49,7 @@ Select Hot Staging on the title screen for two synchronized feeds. Select Starli
 
 Open dist/index.html in a recent WebGL 2 browser with hardware acceleration. Select EN at the top right. Choose a difficulty, open the flight plan and watch a demo or take control. Go from liftoff through staging, boostback and booster catch. Switch to the ship for deployment, reentry, the belly flop and the final flip and catch.
 
-Use A/D to steer, W/S for fore/aft or bank, ↑/↓ for throttle or drag, and Space for the current action. Release between presses. Touch down in the left pad to set its origin. Slide the right throttle or tap its ends. Press the highlighted action button on cue. On the hardest setting, ignite before attempting the last flip. C changes the camera, Esc pauses or goes back, R restarts. Explore the launch site with V, keys 1–9 and P for a snapshot.
+Use A/D to steer, W/S for fore/aft or bank, ↑/↓ for throttle or drag, and Space for the current action. Release between presses. Touch down in the left pad to set its origin. Slide the right throttle or tap its ends. Press the highlighted action button on cue. On the hardest setting, ignite before attempting the last flip. C changes the camera, Esc pauses or goes back, R restarts. Toggle sound with M or the speaker on the home and pause screens. Web Audio starts on the first interaction and follows the engines, airspeed and stage events. Explore the launch site with V, keys 1–9 and P for a snapshot.
 
 Earn one star to advance and two more for optional targets. Each difficulty has its own saves, scores and diploma. Rewind, demos and replays are unranked. Your scores and name are local to this browser. Certificates are in-game keepsakes. Long transfers and flight dynamics are simplified. No network or audio is required.
 
@@ -72,6 +75,7 @@ Node.js 22.14 或更新版。运行 npm install、npm test、npm run build。压
 - src/flight.js 与 src/missions.js 以 120 Hz 更新飞行状态、目标和判定。src/game.js 管理输入和页面切换，src/ui.js 绘制两种布局，src/career.js 负责进度，src/diploma.js 负责证书。
 - src/viewport.js、src/controls.js、src/mobileDeck.js 处理安全区域、触控输入与手机菜单。src/glass.js、src/instruments.js 处理玻璃和仪表。src/engineState.js 与 src/fx.js 控制分阶段喷焰。
 - src/broadcast.js 和 src/clock.js 负责热分离双画面与任务时钟，src/tiles.js 和 src/boosterDetail.js 生成陶瓷瓦面与助推器前段。src/starlink.js 负责舱门、卫星及部署，flight16-test.mjs 验证逐颗出舱和任务时钟。
+- src/audio.js 将关卡、操控和界面事件映射到声音，src/foley.js 生成并混合音效。audio-test.mjs 检查三档八关和中断恢复。
 - src/orbit.js 负责高空关卡、热分离、星地视差、卫星、再入等离子体及高空相机。
 - src/survey.js 解码 src/surveyData.js，并按地理位置插值高程、判断缺测、平整施工区。src/coast.js 生成三角面、投射影像、绘制水面与植被。
 - src/site.js、tower.js、mount.js、rocket.js、starship.js 生成地面设备、塔架、活动机械臂、发射座、助推器及星舰。src/world.js、atmos.js、fx.js 管理相机、天空、光照、反射、尾焰和烟尘。

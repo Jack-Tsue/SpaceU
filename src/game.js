@@ -1,3 +1,4 @@
+import {createSound} from './audio.js'
 import {viewport} from './viewport.js'
 import {createControls} from './controls.js'
 import {duration} from './starlink.js'
@@ -18,6 +19,7 @@ const t=(z,e)=>m.lang==='zh'?z:e,run=()=>log.runs[m.level],save=()=>m.storage=sa
 const text=()=>{document.documentElement.lang=m.lang==='zh'?'zh-CN':'en';document.title='SpaceU — '+t('SpaceX 能做到。Can U?','SpaceX can. Can U?');scene.setAttribute('aria-label',t('星舰飞行场景','Starship flight scene'))}
 text()
 $('notice').textContent=t('正在准备博卡奇卡发射场…','Preparing the launch site…')
+const sound=createSound(m)
 const controls=createControls(m),nodes=new Map(),mascot=initial(0,false)
 let world,clock=0,previous,lag=0,history=[],replayAt=0,rose=false,post=0,origin='',demoReturn='',returnState,screenshot=false,expire=0,dirty=true,paintedAt=-1,shot=null
 const postTime=1.44
@@ -35,6 +37,7 @@ function clear(){
  controls.reset();m.input=neutral()
 }
 function go(screen){
+ sound.enter(screen,m.screen)
  clear()
  m.screen=screen;m.age=lag=0;m.flash='';dirty=true
  document.body.dataset.play=screen
@@ -142,13 +145,21 @@ function back(){
  }
 }
 function act(id){
+ if(id==='sound'){
+   sound.toggle();dirty=true
+   const status=m.audioUnavailable?t('此浏览器不支持音效','Audio unavailable in this browser'):
+     m.muted?t('音效已关闭','Sound off'):t('音效已开启','Sound on')
+   flash(status)
+   return
+ }
+ sound.action(id)
  const k=Number(id.match(/\d+$/)?.[0])
  if(id.startsWith('mode')){
    log.level=m.level=k;save();m.stage=nextStage(run());go('map');return
  }
  if(id.startsWith('stage'))return openStage(k)
  if(id.startsWith('tour')){
-   world.preset(m.preset=k)
+   sound.silence();sound.reset();sound.action('view');world.preset(m.preset=k)
    Object.assign(inspection,{t:0,hold:false,cam:0,deflect:false,upper:false})
    m.flash='';dirty=true;return
  }
@@ -227,6 +238,7 @@ function sync(list,q){
 function position(el,b,q){
  controls.position(el,b,q)
  el.dataset.screen=m.screen
+ if(b.id==='sound')el.setAttribute('aria-pressed',String(!m.muted&&!m.audioUnavailable))
  if(el.dataset.label!==b.label){
    el.dataset.label=b.label;el.setAttribute('aria-label',b.id==='pause'?t('暂停','Pause'):b.id==='help'?t('操作指南','Controls'):b.label)
    if(el!==pilot)el.textContent=b.label
@@ -239,12 +251,17 @@ function position(el,b,q){
  }
 }
 const hotkeys=['KeyA','KeyD','KeyW','KeyS','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space']
-const stop=()=>{controls.silence();if(m.screen==='play')go('pause');else clear()}
-window.addEventListener('blur',stop)
-window.addEventListener('pagehide',stop)
+const stop=()=>{sound.silence();controls.silence();if(m.screen==='play')go('pause');else clear()}
+const leave=()=>{sound.background(true);stop()}
+const restore=()=>{if(!document.hidden)sound.background(false)}
+window.addEventListener('blur',leave)
+window.addEventListener('pagehide',leave)
+window.addEventListener('focus',restore)
+window.addEventListener('pageshow',restore)
+window.addEventListener('pointerdown',()=>{restore();sound.unlock()},{capture:true,passive:true})
 let wide=innerWidth>innerHeight
 window.addEventListener('orientationchange',()=>{if(m.touch)stop();dirty=true})
-document.addEventListener('visibilitychange',()=>{if(document.hidden)stop();previous=undefined})
+document.addEventListener('visibilitychange',()=>{if(document.hidden)leave();else restore();previous=undefined})
 window.addEventListener('resize',()=>{
  const landscape=innerWidth>innerHeight
  if(landscape!==wide&&m.touch&&m.screen==='play')stop()
@@ -254,6 +271,8 @@ window.addEventListener('keydown',e=>{
  const key=e.code,p=m.screen
  if(e.target===pilot){if(key==='Enter'||key==='Escape')pilot.blur();return}
  if(e.metaKey||e.ctrlKey||e.altKey||p==='loading')return
+ if(!e.repeat){restore();sound.unlock()}
+ if(key==='KeyM'){if(!e.repeat)act('sound');e.preventDefault();return}
  if(p==='play'&&hotkeys.includes(key)){
    e.preventDefault()
    if(!e.repeat)controls.keyDown(key)
@@ -261,7 +280,7 @@ window.addEventListener('keydown',e=>{
  }
  if(e.repeat)return
  const btn=e.target?.dataset?.action
- if(key==='Escape')back()
+ if(key==='Escape')act('back')
  else if(key==='KeyC'&&p==='explore'&&m.preset===3)act('powerplant')
  else if(key==='KeyC'&&p==='explore'&&m.preset===11)act('cycle')
  else if(key==='Space'&&p==='explore'&&m.preset===11)act('freeze')
@@ -317,6 +336,7 @@ function tick(ms){
    const d=previous===undefined?0:Math.min(.1,Math.max(0,(ms-previous)/1000))
    previous=ms;clock+=d
    update(d)
+   sound.update()
    const p=m.screen,flow=['play','demo','post','replay'].includes(p)
    const front=['home','explore'].includes(p)
    const animate=flow||dirty||(front&&clock-paintedAt>=1/(p==='home'?30:60)-.0001)
@@ -342,6 +362,7 @@ function tick(ms){
  }catch(e){fault(e)}
 }
 function fault(e){
+ sound.silence()
  console.error(e)
  $('boot').hidden=false
  $('notice').textContent=t('图形加载失败。请用支持 WebGL 2 的浏览器打开并启用硬件加速，再刷新。','Graphics unavailable. Enable hardware acceleration in a WebGL 2 browser, then reload.')
