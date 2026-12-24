@@ -226,9 +226,9 @@ export function drawCard(canvas,data){
  label(main,zh&&grad?67:92,1360,59,1274,chalk,700)
  label(sub,94,1434,40,1235,'#bac9da',500)
  c.save();c.translate(96,1607);c.transform(1,0,-.15,1,0,0)
- label('U DID IT.',0,0,121,574,foil(0,-115,552,122),900,'left',sans,-3)
+ label('I DID IT.',0,0,121,574,foil(0,-115,552,122),900,'left',sans,-3)
  for(let i=0;i<3;i++){
-  const x=611+43*i
+  const x=562+43*i
   path([x,-76,x+22,-76,x+50,-43,x+22,-10,x,-10,x+27,-43],[dim,'#e3eef7',orange][i])
  }
  label('CAN U?',1244,0,121,440,orange,900,'right',sans,-3)
