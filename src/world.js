@@ -189,7 +189,7 @@ export async function setup(canvas){
      time=t;menu=false;explore=false
    }
    const stage=menu?0:s.stage||0
-/*@desktop*/   if(visuals){setDaylight(stage);air.overflight?.(null)}
+/*@desktop*/   if(visuals){setDaylight(stage);air.overflight?.(null);visuals.payloadGain=1}
 /*@end*/   const remote=orbit.tune(stage,s,time,post)/*@desktop*/
    steel?.(stage,s,remote,visuals.daylight)/*@end*/
    const airborne=stage!==0&&stage!==4&&stage!==8
@@ -341,8 +341,12 @@ export async function setup(canvas){
         .applyQuaternion(rocket.quaternion).add(rocket.position)
      local(berth,4.7,37,-6.4)
      local(sideLamp,-4.7,36.4,-6.1)
-     berth.intensity=48*(1-visuals.daylight)
-     sideLamp.intensity=29*(1-visuals.daylight)
+     // Meter for the payload in eclipse (up to 1.8 stops). The regional
+     // night lights and the sunlit cuts still use the same HDR pipeline.
+     const shadow=1-visuals.daylight
+     visuals.payloadGain=1+2.45*shadow
+     berth.intensity=69*shadow
+     sideLamp.intensity=44*shadow
    }
 /*@end*/   // Retain centimetre-scale separation between paving and roads at altitude.
    cam.near=specimen?.085:remote?.7:stage===7?Math.min(39,pos.y*.046):throat?.18:explore&&radius<90?.23:clip(pos.y*.046,2.6,86)

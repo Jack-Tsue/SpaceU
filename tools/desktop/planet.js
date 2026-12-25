@@ -167,7 +167,7 @@ void main(){
     float water=smoothstep(.0015,.032,atlas.b-atlas.r)*(1.-smoothstep(.024,.136,min(atlas.r,atlas.g)));
     vec3 surface=mix(atlas*vec3(.85,.97,1.),vec3(.002,.013,.064)+atlas*vec3(.181,.303,.561),water);
     float glint=max(0.,dot(reflect(dir,p),solar));
-    surface+=vec3(1.,.955,.87)*water*(.163*pow(glint,82.)+1.17*pow(glint,432.));
+    surface+=vec3(1.,.955,.87)*water*smoothstep(0.,.055,localDay)*(.163*pow(glint,82.)+1.17*pow(glint,432.));
     // Only the offshore region has a dark water background. Preserve the
     // shoreline, shallow water and the Rio Grande delta in the survey.
     float sector=0.;
@@ -216,10 +216,10 @@ void main(){
     vec3 lamp=vec3(0.);
     if(day<.999)lamp=textureGrad(nightAtlas,uv,ux,uy).rgb;
     float street=max(0.,lamp.r-.65*lamp.b-.002);
-    vec3 night=vec3(.0012,.0038,.0093)+surface*vec3(.006,.016,.043);
+    vec3 night=vec3(.0036,.0034,.0052)+surface*vec3(.005,.007,.012);
     night+=street*vec3(3.28,1.87,.58)*(1.-cloud.x*.88);
-    night+=vec3(.0032,.0069,.0156)*cloud.x;
-    vec3 planet=mix(night,ground,day)+sky*rim*.33;
+    night+=vec3(.0018,.0023,.0037)*cloud.x;
+    vec3 planet=mix(night,ground,day)+sky*rim*.33*mix(.035,1.,day);
     col=mix(planet,col,above);
   }
   if(leg==2.)col=mix(col,vec3(.37,.478,.593),

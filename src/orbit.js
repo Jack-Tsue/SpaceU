@@ -411,7 +411,11 @@ export function makeOrbit(scene,rocket,booster,ship,sun,fill,sunDir,terrain/*@de
       const macro=detail||!overhead&&e<4.35
       const stream=overhead||!detail&&e>=8.1
       cam.fov=39
-      if(macro){
+      if(macro){/*@desktop*/
+        if(globalThis.spaceuVisuals&&ar>=1.09){
+          cam.up.set(0,1,0).applyQuaternion(rocket.quaternion)
+          return globalThis.spaceuVisuals.dispenserCamera(cam,aim,pos,track,detail,e)
+        }/*@end*/
         const pull=ease(e/4.6)
         aim.copy(track(0,35.75,-5.52-3.5*pull))
         pos.copy(track(10.85+7*pull,43.95+5*pull,-13.7-5*pull))
@@ -437,14 +441,7 @@ export function makeOrbit(scene,rocket,booster,ship,sun,fill,sunDir,terrain/*@de
         return portrait?.38:-1.11
       }
       pos.sub(aim).multiplyScalar(framing).add(aim)
-/*@desktop*/      if(globalThis.spaceuVisuals&&ar>=1.09){
-        if(macro){
-          const pull=ease(e/4.35)
-          aim.copy(track(0,35.55,-5.59-7.55*pull))
-          pos.copy(track(11.71+10.96*pull,44.21+7.4*pull,-14.2-7.35*pull))
-        }
-        return macro?1.29:.336
-      }
+/*@desktop*/      if(globalThis.spaceuVisuals&&ar>=1.09)return .336
 /*@end*/      return macro?-.13:-.17
     }
     if(stage===2)aim.addScaledVector(travel.copy(up).applyQuaternion(rocket.quaternion),offset*.33)
@@ -486,4 +483,3 @@ export function makeOrbit(scene,rocket,booster,ship,sun,fill,sunDir,terrain/*@de
   }
   return {tune,flight}
 }
-

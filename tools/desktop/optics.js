@@ -14,22 +14,22 @@ export function trackingShot(s,post,view,cam,aim,pos,roll,ar){
     const climb=ease((h-62)/850)
     // Main lens preserves the pilot's horizontal axis. C selects the
     // north-side pad camera, with the Gulf on the left of the stack.
-    yaw=view?2.61-.13*climb:-.54-.285*climb
-    pitch=view?.056-.128*climb:.055+.124*climb
+    yaw=view?2.56-.11*climb:-.54-.285*climb
+    pitch=view?.036+.062*climb:.055+.124*climb
     range=view?573:393+climb*88
     span=view?198:193+climb*14
     aim.y-=2+climb*5
     roll=0
   }else if(n===4&&view===1){
-    // Reverse view looks over the sand spit to the Gulf. Keep the far
-    // tower out of the way of the capture pins as the vehicle descends.
+    // Look back along the barrier beach. As the arms close, keep a gap
+    // between the booster and tower, with the sun path over the lagoon.
     const down=1-ease((h-6)/95)
-    aim.x-=1.5
-    aim.y-=6
-    range=426
-    span=136-23*down
-    yaw=3.12+.074*down
-    pitch=.16-.105*down
+    aim.x+=9
+    aim.y+=8*down
+    range=206
+    span=222-10*down
+    yaw=2.38+.064*down
+    pitch=.122-.18*down
     roll=0
   }else if(view!==0)return roll
   else if(n===2){
@@ -81,14 +81,16 @@ export function trackingShot(s,post,view,cam,aim,pos,roll,ar){
     yaw=-.484+.15*down
     roll=.038
   }else if(n===8){
+    // Match the low, wide angle of the ground camera. Give the mast
+    // enough headroom to stay clear of the guidance strip at capture.
     const flip=ease((s.rot||0)/1.55)*(s.flip?1:0)
     const final=1-ease((h-2)/149)
-    aim.y-=mix(5,1.7,final)
+    aim.y+=mix(-5,5,final)
     aim.x+=1.5
-    range=223-64*final-34*flip
-    span=(104+17*final-16*flip)*Math.max(1,1.24/ar)
-    yaw=.302+.034*final-.22*flip
-    pitch=-.49-.05*final-.093*flip
+    range=223-45*final-31*flip
+    span=(116+28*final-4*flip)*Math.max(1,1.24/ar)
+    yaw=.359+.074*final-.214*flip
+    pitch=-.426-.062*final-.061*flip
     roll=0
   }else return roll
   const shut=s.done==='caught'||s.done==='win'&&(n===4||n===8)?ease(post/3):0
@@ -103,6 +105,23 @@ export function trackingShot(s,post,view,cam,aim,pos,roll,ar){
     pos.y+=buffet*Math.cos(77.45*t)
   }
   return roll
+}
+
+// Camera carried by the dispenser or a tracking rig on the night side.
+// track() returns world positions from metres in ship coordinates. The
+// second angle looks aft, so the bay stays at the top as the packs leave.
+export function dispenserCamera(cam,aim,pos,track,detail,elapsed){
+  if(detail){
+    cam.up.negate()
+    pos.copy(track(.78,46.22,-4.95))
+    aim.copy(track(0,35.7,-10.9))
+    cam.fov=78
+    return -.04
+  }
+  const pull=ease(elapsed/4.35)
+  aim.copy(track(0,35.55,-5.59-8.68*pull))
+  pos.copy(track(11.71+13.16*pull,44.21+7.4*pull,-14.2-7.35*pull))
+  return 1.92
 }
 
 // The two vehicles rotate independently after separation. Frame their

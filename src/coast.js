@@ -106,7 +106,14 @@ const airCode=`
  uniform vec3 sunlight,horizon,localEye;
  uniform sampler2D grain,cloudLight;/*@desktop*/${globalThis.spaceuVisuals?`
  uniform float surfaceDetail;
- uniform sampler2D laguna;`:''}/*@end*/
+ uniform sampler2D laguna;
+ // A wave facet reflecting the Sun into the lens has this half-vector.
+ // Use its slope variance for both the ocean mesh and the distant atlas.
+ float sunTrack(vec3 incident){
+   vec3 bisector=sunlight-incident;
+   float m2=dot(bisector.xz,bisector.xz)/max(.001,bisector.y*bisector.y);
+   return 7.7*exp(-m2*31.)*smoothstep(.01,.21,sunlight.y);
+ }`:''}/*@end*/
  varying vec3 field,pointW;
  vec3 rough(vec2 p){return texture2D(grain,p/256.).rgb-.5;}
  // Large soft pools of shadow from the broken coastal cloud deck.
@@ -144,7 +151,7 @@ const airCode=`
      vec3 land=mix(tile,vec3(dot(tile,vec3(.2126,.7152,.0722))),.28)*.83;
      vec3 saltwater=vec3(.015,.047,.078)+tile*vec3(.31,.56,.84);
      float reflection=pow(max(0.,dot(reflect(dir,vec3(0.,1.,0.)),sunlight)),47.);
-     saltwater+=vec3(.72,.72,.68)*reflection;
+     saltwater+=vec3(.72,.72,.68)*reflection+vec3(1.,.98,.91)*sunTrack(dir)*clamp(.59+2.46*tile.g,.51,1.2);
      color=mix(color,mix(land,saltwater,wet),.986*plate);
    }
    tint=mix(vec3(.264,.319,.372),horizon,

@@ -6,14 +6,14 @@
 
 | 关卡 | 对照画面 | 可以检查的变化 |
 | --- | --- | --- |
-| 01　点火升空 | [T+00:00:16 · SpaceX 直播帧 · Space.com](https://cdn.mos.cms.futurecdn.net/KsDnUAWxD79MoXCngpyjqc.jpg) | 按得州当天下午的日照重算高光，冷罐表面的霜斑固定在焊缝附近，脱离罐壁的白汽随速度向下卷走。按 C 从海岸另一侧看升空。 |
+| 01　点火升空 | [T+00:00:16 · SpaceX 直播帧 · Space.com](https://cdn.mos.cms.futurecdn.net/KsDnUAWxD79MoXCngpyjqc.jpg) | 按得州当天下午的日照重算高光，冷罐表面的霜斑固定在焊缝附近，脱离罐壁的白汽随速度向下卷走。按 C 从海岸另一侧看升空，画面左侧保留海滩和海面。 |
 | 02　热分离 | [T+00:02:19 · SpaceX 热分离视频](https://x.com/SpaceX/status/2135122586644189635) | 按 C 从前襟翼沿隔热瓦向后看，再按一次俯看海面和云层。点火后气流沿级间环外泄。分屏左侧根据两级实际间距变焦，右侧机位跟随舰体。 |
 | 03　助推器翻转返场 | [T+00:04:04 · SpaceX 直播帧 · StarLust](https://media.pubninja.com/live-articles/brand-7/starship-flight-16-live-updates-from-starbase-texas-as-spacex-makes-2nd-attempt-to-catch-both-stages-mxw99b0k/images/img_1797887946136_13242be4.jpg) | 高空背景以深蓝近黑为主，助推器上留一条窄的银色高光。降低姿控喷气的亮度，主喷流在稀薄空气中展开并衰减。参照帧拍于返推结束后，仅用于对照光照和轮廓。 |
-| 04　塔架捕获助推器 | [T+00:06:28 · SpaceX 直播帧 · Space.com](https://cdn.mos.cms.futurecdn.net/6eFwZXmnLdQFi9cmQLQTSf.jpg) | 主视角将塔架留在助推器右侧。气流沿地面铺开，蒸汽外缘上卷，向阳面较亮。关机时可见短暂的暖色余焰。按两次 C 可俯看两根捕获臂的间距。 |
-| 05　入轨与卫星部署 | [T+00:39:28 · SpaceX 直播帧 · Space.com](https://cdn.mos.cms.futurecdn.net/pDwfBfyJwbZgUHLEXXYruF.png) | 第一次近景释放发生在地影中。舱门两侧的灯跟着舰体移动，照亮两颗卫星的边缘。远处能看见地面灯光，后续镜头跳到日照段。 |
+| 04　塔架捕获助推器 | [T+00:06:28 · SpaceX 直播帧 · Space.com](https://cdn.mos.cms.futurecdn.net/6eFwZXmnLdQFi9cmQLQTSf.jpg) | 主视角将塔架留在助推器右侧。气流沿地面铺开，蒸汽外缘上卷，向阳面较亮。关机时可见短暂的暖色余焰。按 C 从反向看捕获过程，泻湖中的反光随太阳与镜头的夹角移动。再按一次可俯看两根捕获臂的间距。 |
+| 05　入轨与卫星部署 | [T+00:39:28 · SpaceX 直播帧 · Space.com](https://cdn.mos.cms.futurecdn.net/pDwfBfyJwbZgUHLEXXYruF.png) | 第一次近景释放发生在地影中。舱门两侧的灯跟着舰体移动，照亮两颗卫星的边缘。主镜头按地影调整曝光，背景保留夜侧云层和地面灯光。按 C 贴近舱口，观察卫星逐颗滑出。后续镜头跳到日照段。 |
 | 06　高温再入 | [T+22:10:03 · SpaceX 再入视频](https://x.com/SpaceX/status/2135456917824696570) | 炽白激波贴住迎风面，外层的红紫色辉光仍透出地球和云。黑色隔热瓦遮挡远侧的气流。高度和速度降低后，大面积辉光先消退，襟翼附近还留有局部余热。 |
 | 07　腹降滑翔 | [T+22:29:19 · SpaceX 跨声速视频](https://x.com/SpaceX/status/2135461413741011085) | 按 C 可看见随舰体倾斜的地平线。默认俯视图保留制导目标，云顶、河口、泻湖和地面分层移动。近地时逐渐看清发射场。 |
-| 08　翻身与星舰捕获 | [画面计时 T+22:31:16 · SpaceX 直播帧 · Space.com](https://cdn.mos.cms.futurecdn.net/77TurhCuVfh8ShR5rWkhJe-1200-80.png) | 以仰拍对照塔架、背光隔热瓦和各喷口的蓝紫色激波节。直播画面计时与任务表分开标示。游戏末段按任务表从三台减至两台、单台，随后关机。 |
+| 08　翻身与星舰捕获 | [画面计时 T+22:31:16 · SpaceX 直播帧 · Space.com](https://cdn.mos.cms.futurecdn.net/77TurhCuVfh8ShR5rWkhJe-1200-80.png) | 从塔下仰拍，随星舰下降逐渐放宽取景，观察背光隔热瓦、塔臂和各喷口的蓝紫色激波节。直播画面计时与任务表分开标示。游戏末段按任务表从三台减至两台、单台，随后关机。 |
 
 再入后半段可对照 [约 T+22:19:43 的襟翼与海岸线](https://cdn.mos.cms.futurecdn.net/USZ6qGbUaLqYLUPsdEF2mg.jpg)。末段可对照 [星舰接近捕获臂](https://cdn.mos.cms.futurecdn.net/kmRnRBDDVfbLoghj2Dfz3e-1280-80.png) 和 [关机后的塔架](https://cdn.mos.cms.futurecdn.net/ncaeczyD9Q7XD6fTdfXxCe-1280-80.png)。
 

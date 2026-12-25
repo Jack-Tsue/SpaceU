@@ -232,7 +232,7 @@ export function waterFragment(airCode){
    // light along a narrow path. Use the actual sun and camera vectors.
    float trackSun=max(dot(normalize(view.xz),normalize(sunlight.xz)),0.);
    float silver=pow(trackSun,29.)*exp(-4.7*abs(sunlight.y+view.y));
-   sea+=vec3(1.12,1.12,1.08)*silver*glints*(.74+.67*lagoon)*cloud;
+   sea+=vec3(1.12,1.12,1.08)*(.76*silver+sunTrack(view))*glints*(.74+.67*lagoon)*cloud;
    `:''}/*@end*/sea+=vec3(1.,.638,.335)*spec*(.16+.84*cloud)*(.76+a.z+b.g*.44);
    // The white lip rides the front face. Froth lingers behind the lip,
    // stretches alongshore and drains through moving holes and channels.

@@ -286,7 +286,7 @@ export function makeCinema(T,renderer,visuals){
         u.lensShape.value.set(g.edge,g.slim?1:0,g.controls,0)
         band.composited=true
       }else u.displayPort.value.z=0
-      u.detail.value=level*.5;u.isSpace.value=remote?1:0;u.aperture.value=remote?1.04:.92
+      u.detail.value=level*.5;u.isSpace.value=remote?1:0;u.aperture.value=remote?1.04*(visuals.payloadGain||1):.92
       const wake=visuals.wake
       u.thermal.value.set(wake?.radius||0,wake?.time||0)
       if(wake?.radius)u.trail.value.set(wake.from.x,wake.from.y,wake.to.x,wake.to.y).multiplyScalar(.5).addScalar(.5)

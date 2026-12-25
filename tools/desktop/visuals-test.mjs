@@ -8,12 +8,13 @@ import {makeLaunchPlume} from './launch-plume.js'
 import {makeCinema,feedPass} from './cinema.js'
 import {sunlight,track,cameraEpoch} from './geography.js'
 import {prime,primeInstruments,sample} from './prepare.js'
+import {distanceAt,spacing,travel} from '../../src/payload.js'
 import {pressure,primeEffects,createMixer} from '../../src/foley.js'
 import {radiance} from './entry-heat.js'
 import {makeOverflight} from './descent.js'
 import {makeCloudHistory} from './cloud-history.js'
 import {orbitLighting} from './planet.js'
-import {frameStages,hullCamera,trackingShot} from './optics.js'
+import {frameStages,hullCamera,dispenserCamera,trackingShot} from './optics.js'
 import {makeFlightPlumes,plumeState} from './engines.js'
 import {createHash} from 'node:crypto'
 function rig(){
@@ -430,6 +431,41 @@ test('the tracking feed keeps both separating vehicles clear of the HUD and cent
      inspect(booster,-68,4.6)
      assert.deepEqual([ship.matrixWorld,booster.matrixWorld],pose)
    }
+ }
+})
+
+test('reverse cameras keep the Gulf to port and the shallow solar path over the lagoon',()=>{
+ const cam=new T.PerspectiveCamera(39,16/9,.1,20000)
+ const survey=v=>v.applyAxisAngle(new T.Vector3(0,1,0),-.62025)
+ const sun=survey(new T.Vector3(...sunlight(388)))
+ for(const [stage,h] of [[1,20],[1,880],[4,150],[4,60],[4,4]]){
+   const focus=new T.Vector3(0,h+47,0)
+   const roll=trackingShot({stage,h,t:0},0,1,cam,focus,cam.position,0,cam.aspect)
+   cam.lookAt(focus);cam.rotateZ(roll);cam.updateProjectionMatrix();cam.updateMatrixWorld()
+   const gulf=survey(new T.Vector3(32,0,0)).add(focus).project(cam)
+   assert.ok(gulf.x<-.12&&gulf.x>-.5)
+   if(stage===4){
+     // A ray just below the horizon in the solar azimuth points at the
+     // western lagoon. Check the camera crop independently of brightness.
+     const glint=sun.clone().setY(-.014).multiplyScalar(3000).add(cam.position).project(cam)
+     assert.ok(glint.x>.58&&glint.x<.98&&Math.abs(glint.y)<.41)
+   }
+ }
+})
+
+test('both eclipse lenses keep the first two released packs clear of the instrument strip',()=>{
+ const up=new T.Vector3(0,1,0),elapsed=3.83,stroke=distanceAt(elapsed)
+ for(const detail of [false,true])for(const pitch of [1.07,1.34,1.5])for(const aspect of [1.1,1.59,16/9]){
+   const rocket=new T.Quaternion().setFromEuler(new T.Euler(.07,0,-pitch))
+   const track=(x,y,z)=>new T.Vector3(x,y,z).applyAxisAngle(up,-Math.PI/2).applyQuaternion(rocket)
+   const eye=new T.PerspectiveCamera(39,aspect,.7,3000),aim=new T.Vector3()
+   eye.up.copy(up).applyQuaternion(rocket)
+   const roll=dispenserCamera(eye,aim,eye.position,track,detail,elapsed)
+   eye.lookAt(aim);eye.rotateZ(roll);eye.updateProjectionMatrix();eye.updateMatrixWorld()
+   const near=track(0,35.75,-travel(stroke-spacing)).project(eye)
+   const far=track(0,35.75,-travel(stroke)).project(eye)
+   for(const v of [near,far])assert.ok(Math.abs(v.x)<.42&&Math.abs(v.y)<.61&&v.z>0&&v.z<1)
+   assert.ok(near.y-far.y>.55)
  }
 })
 
