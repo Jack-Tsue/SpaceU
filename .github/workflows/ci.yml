@@ -115,6 +115,9 @@ jobs:
     needs: [game, windows]
     if: >-
       github.repository == 'Jack-Tsue/SpaceU' && github.repository_id == '1511011465' &&
+      github.actor == github.repository_owner && github.actor_id == github.repository_owner_id &&
+      github.triggering_actor == github.repository_owner &&
+      github.workflow_ref == 'Jack-Tsue/SpaceU/.github/workflows/ci.yml@refs/heads/main' &&
       github.ref == 'refs/heads/main' &&
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-24.04

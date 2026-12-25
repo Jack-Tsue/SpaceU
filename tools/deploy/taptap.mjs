@@ -1,11 +1,11 @@
 import {spawnSync} from 'node:child_process'
 import {readFileSync} from 'node:fs'
-import {binding,cliPath,cliHash,digest} from './plan.mjs'
+import {binding,cliPath,cliHashes,digest} from './plan.mjs'
 
 const active=new Set(['queued','reviewing','changes_requested'])
 const ensure=(v,message)=>{if(!v)throw Error(message)}
 export function validateCli(){
-  ensure(digest(readFileSync(cliPath))===cliHash,'官方工具摘要有变化，需先复核版本。')
+  ensure(cliHashes.includes(digest(readFileSync(cliPath))),'官方工具摘要有变化，需先复核版本。')
 }
 export function cli(...args){
   const childEnv=Object.fromEntries(Object.entries(process.env).filter(([key])=>

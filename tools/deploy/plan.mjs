@@ -8,7 +8,10 @@ export const targetFile='tools/deploy/target.json'
 export const repositoryId='1511011465'
 export const repo='Jack-Tsue/SpaceU', environment='taptap-production'
 export const binding={api:'https://play.taptap.com/api/xd/',game:'u-pde9st7xcg',code:'82dj5w',url:'https://play.taptap.com/p/82dj5w-spaceu'}
-export const cliHash='bb75fac60115695eacf430ac5041c9ffade8b8afc78f88e4919b881d4bf56081'
+export const cliHashes=Object.freeze([
+  'bb75fac60115695eacf430ac5041c9ffade8b8afc78f88e4919b881d4bf56081', // 0411b2e58b
+  '7b264828e10d2c053d66399aae0db092dcaf8b6e913a29b7fed6f63eaefbae8b'  // f663ae0c93
+])
 export const cliPath='release/taptap-play.mjs'
 export const digest=data=>createHash('sha256').update(data).digest('hex')
 export const snapshot=tap=>digest(JSON.stringify(Object.keys(tap).sort().map(p=>[p,tap[p]]))).slice(0,20)
@@ -67,6 +70,12 @@ export function checkContext(env,head){
   assert.equal(env.GITHUB_ACTIONS,'true')
   assert.equal(env.GITHUB_REPOSITORY,repo)
   assert.equal(env.GITHUB_REPOSITORY_ID,repositoryId)
+  assert.equal(env.GITHUB_REPOSITORY_OWNER,repo.split('/')[0])
+  assert.match(env.GITHUB_REPOSITORY_OWNER_ID,/^[1-9]\d*$/)
+  assert.equal(env.GITHUB_ACTOR_ID,env.GITHUB_REPOSITORY_OWNER_ID)
+  assert.equal(env.GITHUB_ACTOR,env.GITHUB_REPOSITORY_OWNER)
+  assert.equal(env.GITHUB_TRIGGERING_ACTOR,env.GITHUB_REPOSITORY_OWNER)
+  assert.equal(env.GITHUB_WORKFLOW_REF,repo+'/.github/workflows/ci.yml@refs/heads/main')
   assert.ok(['push','workflow_dispatch'].includes(env.GITHUB_EVENT_NAME))
   assert.equal(env.GITHUB_REF,'refs/heads/main')
   assert.match(head,/^[0-9a-f]{40}$/)

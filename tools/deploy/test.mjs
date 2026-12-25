@@ -4,12 +4,15 @@ import {mkdtempSync,writeFileSync,readFileSync,mkdirSync,rmSync} from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import {repo,repositoryId,binding,checkContext,snapshot,verifyArtifact,nextPlan,releaseBase} from './plan.mjs'
-import {publish,deviceName,checkPublisher} from './taptap.mjs'
+import {publish,deviceName,checkPublisher,validateCli} from './taptap.mjs'
 import {files,write} from '../gate.mjs'
 
 const sha='1'.repeat(40),previous='a'.repeat(20),id='b'.repeat(20)
 const target={version:'2.4.0',previous,snapshot:id}
 const context={GITHUB_ACTIONS:'true',GITHUB_REPOSITORY:repo,GITHUB_REPOSITORY_ID:repositoryId,GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'push',GITHUB_SHA:sha}
+Object.assign(context,{GITHUB_REPOSITORY_OWNER:repo.split('/')[0],GITHUB_REPOSITORY_OWNER_ID:'123',
+  GITHUB_ACTOR:repo.split('/')[0],GITHUB_ACTOR_ID:'123',GITHUB_TRIGGERING_ACTOR:repo.split('/')[0],
+  GITHUB_WORKFLOW_REF:repo+'/.github/workflows/ci.yml@refs/heads/main'})
 function scratch(fn){
   const root=process.cwd(),tmp=mkdtempSync(path.join(os.tmpdir(),'spaceu-test-'))
   try{
@@ -21,6 +24,9 @@ function scratch(fn){
 }
 test('production accepts only current main push and manual main retry',()=>{
   checkContext(context,sha)
+  for(const changed of [{GITHUB_ACTOR:'collaborator'},{GITHUB_TRIGGERING_ACTOR:'other'},
+    {GITHUB_ACTOR_ID:'234'},{GITHUB_WORKFLOW_REF:'other.yml'}])
+    assert.throws(()=>checkContext({...context,...changed},sha))
   checkContext({...context,GITHUB_EVENT_NAME:'workflow_dispatch'},sha)
   for(const changed of [{GITHUB_REPOSITORY_ID:'123'},{GITHUB_REPOSITORY:'fork/SpaceU'},{GITHUB_REF:'refs/tags/v2.4.0'},
     {GITHUB_REF:'refs/heads/pr'},{GITHUB_EVENT_NAME:'pull_request'},{GITHUB_ACTIONS:'false'},{GITHUB_SHA:'0'.repeat(40)}])
@@ -129,6 +135,9 @@ test('the secret is confined to one main-only step and actions are pinned',()=>{
   assert.ok(!yaml.includes('pull_request_target'))
   for(const line of yaml.split('\n').filter(l=>l.includes('uses:')))assert.match(line,/@[0-9a-f]{40}\s/)
   assert.ok(yaml.includes("github.ref == 'refs/heads/main'"))
+  assert.ok(yaml.includes('github.actor_id == github.repository_owner_id'))
+  assert.ok(yaml.includes('github.triggering_actor == github.repository_owner'))
+  assert.ok(yaml.includes("github.workflow_ref == 'Jack-Tsue/SpaceU/.github/workflows/ci.yml@refs/heads/main'"))
   assert.ok(yaml.includes('name: taptap-production'))
 })
 
@@ -147,3 +156,9 @@ test('public launch requires the original game and both channels on the exact re
   await assert.rejects(isRecommended(id,mock(true,id,'other-game')))
   await assert.rejects(isRecommended(id,async()=>({ok:false,status:503})))
 })
+
+test('unknown publishing CLI is refused before execution',()=>scratch(()=>{
+  mkdirSync('release')
+  writeFileSync('release/taptap-play.mjs','// unreviewed')
+  assert.throws(()=>validateCli(),/官方工具摘要/)
+}))
