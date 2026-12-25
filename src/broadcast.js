@@ -6,7 +6,7 @@ export {dual} from './viewport.js'
 
 // Both feeds share a single simulation, exhaust, planet and lighting state.
 // Viewport sizes are given in CSS pixels. Three applies pixel ratio once.
-export function makeFeed(renderer,scene,ship,rocket){
+export function makeFeed(renderer,scene,ship,rocket/*@desktop*/,booster/*@end*/){
  const eye=new T.PerspectiveCamera(54,1,.18,52000)
  const mounted=(x,y,z)=>V(x,y,z).applyQuaternion(ship.quaternion).add(ship.position).applyQuaternion(rocket.quaternion).add(rocket.position)
  return function feeds(w,h,s,post,touch){
@@ -35,7 +35,10 @@ export function makeFeed(renderer,scene,ship,rocket){
        eye.rotateZ(.306+elapsed*.011)
        eye.fov=small?79:85
      }
-/*@desktop*/     if(i===1&&globalThis.spaceuVisuals&&!small)globalThis.spaceuVisuals.hullCamera(eye,ship,rocket,2,eye.aspect)
+/*@desktop*/     if(globalThis.spaceuVisuals&&!small){
+       if(i===0)globalThis.spaceuVisuals.frameStages(eye,rocket,ship,booster)
+       else globalThis.spaceuVisuals.hullCamera(eye,ship,rocket,2,eye.aspect)
+     }
 /*@end*/     eye.updateProjectionMatrix()
      // Meter the mounted camera for specular sunlight on the ceramic.
      const exposure=renderer.toneMappingExposure

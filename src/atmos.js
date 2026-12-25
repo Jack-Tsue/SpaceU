@@ -96,7 +96,7 @@ float cloudShape(vec3 p){
   // Fractured maritime cumulus on the same advected density field used for
   // the reflected sky and the shadow map. Keep gaps for direct sun.
   vec4 convection=turb(p.zxy*vec3(.056,.063,.096)+vec3(.29,.43,.2));
-  base+=-.134+.035*maritime+.17*(convection.r-.5)+.055*(convection.g-.5);
+  base+=-.143+.002*maritime+.17*(convection.r-.5)+.055*(convection.g-.5);
   base+=.014*cloudBank*(1.-smoothstep(.32,1.,y));
   `:''}/*@end*/  return base+.32*(cloudBank-1.)-.548;
 }
@@ -128,6 +128,11 @@ vec4 clouds(vec3 d){
   // Vary the stratified offset along each ray. Sampling every ray at
   // coherent altitudes draws horizontal bands across distant cloud edges.
   float jitter=interleave(gl_FragCoord.xy);
+  #ifdef STAGGERED_CLOUDS
+    // Shift the low-discrepancy sequence by 1/8 at 60 Hz only when
+    // wind-compensated history is available to integrate across frames.
+    jitter=fract(jitter+fract(clockAir*7.5));
+  #endif
   dist=nearD;
   `:''}/*@end*/
   vec3 accum=vec3(0.);
@@ -137,7 +142,8 @@ vec4 clouds(vec3 d){
     if(i>=countAir)break;
     #endif`:''}/*@end*/
     vec3 p=eye+d*dist;/*@desktop*/${globalThis.spaceuVisuals?`
-    p+=d*(ds*fract(jitter+.61803399*float(i)));
+    float shift=fract(jitter+.61803399*float(i));
+    p+=d*(ds*(.11+.78*shift));
     `:''}/*@end*/
     p.y+=dist*dist*.0000785;
     float profile=cloudShape(p);
@@ -156,6 +162,15 @@ vec4 clouds(vec3 d){
     float rho=satA((profile+.72*cut-.025)*5.1);/*@desktop*/${globalThis.spaceuVisuals?`
     // Integrate fine erosion over the pixel footprint towards the horizon.
     rho=satA((profile+mix(.77,.31,smoothstep(.09,.36,ds))*cut-.025)*5.1);
+    #if STEPS > 42
+    // With long ray segments a sharp density threshold misses wisps
+    // between samples. Preserve their optical depth at shallow angles.
+    if(d.y>0.&&cloudDetail>.01){
+      float footprint=smoothstep(.045,.355,ds);
+      float soft=satA((profile+mix(.77,.71,footprint)*cut-mix(.0233,.0194,footprint))*5.1);
+      rho=mix(rho,soft,cloudDetail);
+    }
+    #endif
     `:''}/*@end*/
     if(rho<.008)continue;
     float absorbed=1.-exp(-rho*ds*10.8);
@@ -205,9 +220,14 @@ vec3 scatterSky(vec3 d,float mu){
     +vec3(.71,.201,.046)*side*exp(-6.9*h));
 /*@desktop*/${globalThis.spaceuVisuals?`
   // Daylight over the Gulf. Longer optical paths desaturate the horizon.
-  vec3 dome=mix(vec3(.151,.288,.45),vec3(.059,.157,.292),smoothstep(.14,.82,h));
-  dome*=mix(vec3(1.),vec3(.74,.83,.87),maritime);
-  color=mix(horizonAir,dome,1.-exp(-h*9.7));
+  vec3 dome=mix(vec3(.104,.185,.300),vec3(.05,.104,.171),smoothstep(.09,.73,h));
+  // Forward haze turns silver near the sun, falling off towards the
+  // zenith. Retain the blue across the clearer leeward sky.
+  float forward=pow(max(.0,.5+.5*mu),4.);
+  dome*=mix(vec3(1.),vec3(.81,.96,.93),maritime);
+  dome+=vec3(.153,.156,.145)*forward;
+  dome+=maritime*vec3(.17,.186,.173)*forward;
+  color=mix(horizonAir,dome,1.-exp(-h*(14.7-5.4*forward)));
   color+=vec3(.82,.841,.86)*(.023*phaseMie(mu,.72)+.004*phaseMie(mu,.91))*smoothstep(0.,.18,h);
   vec3 cusp=turb(vec3(d.xz*1.36+vec2(h*3.1,.2),h*4.3)).rgb;
   float heightMist=(h-.048-.045*(cusp.x-.47))*36.;
@@ -246,7 +266,9 @@ void main(){
   else v=clouds(d);
   vec3 sky=scatterSky(d,mu);
   float ice=cirrus(d);
-  float facing=pow(max(0.,mu),6.);
+  float facing=pow(max(0.,mu),6.);/*@desktop*/${globalThis.spaceuVisuals?`
+  ice*=.59-.23*maritime;
+  `:''}/*@end*/
   sky=mix(sky,vec3(1.01,.917,.814)+facing*vec3(.71,.38,.13),ice);
   vec3 shadow=vec3(.121,.143,.181)+vec3(.123,.083,.043)*facing;
   vec3 ambient=vec3(.224,.305,.437);

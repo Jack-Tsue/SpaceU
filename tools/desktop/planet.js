@@ -61,6 +61,51 @@ vec3 field(vec2 q,float bias,bool diffuse){
   float cirrus=smoothstep(.521,.66,.63*air.r+.24*c.b+.13*b.g)*.27;
   return vec3(max(cirrus,t),w,.51*(b.a-.5)+.65*(c.g-.5)+.33*(d.b-.5));
 }
+// Resolve low cumulus at an assumed altitude above the Gulf. Estimate
+// coverage from the MODIS plate. Subpixel detail stays fixed to
+// geographic coordinates, so it neither swims nor follows the vehicle.
+vec3 marineClouds(vec3 dir,vec3 p,vec2 groundUV,float sunlight,vec2 dx,vec2 dy,float glint){
+  const vec2 km=vec2(600.,665.);
+  const mat2 twist=mat2(.773,.634,-.634,.773);
+  float top=2.1;
+  vec2 grid=(coordinates(pointAt(dir,shellDistance(dir,top)))-.5)*vec2(60.,30.)+vec2(100.16,-23.)/6.;
+  vec2 where=(grid-vec2(.65,.46))*km;
+  vec2 gradX=km*dx, gradY=km*dy;
+  float footprint=max(length(gradX),length(gradY));
+  float sharp=1.-smoothstep(.095,.39,footprint);
+  vec4 curls=textureGrad(turbulence,twist*where*.073,twist*gradX*.073,twist*gradY*.073)-.49;
+  vec2 flow=where+.31*curls.rg;
+  vec4 caps=textureGrad(turbulence,flow*.317,gradX*.317,gradY*.317)-.49;
+  vec4 lace=textureGrad(turbulence,twist*(flow+.115*caps.gb)*1.14,twist*gradX*1.14,twist*gradY*1.14)-.49;
+  vec2 displacement=sharp*(.54*curls.gb+.31*caps.rg+.103*lace.gr);
+  vec3 plate=textureGrad(gulf,grid+displacement/km,dx,dy).rgb;
+  float base=dot(plate,vec3(.29,.58,.13));
+  // Project the same coverage onto the sea along the solar vector.
+  float rise=top*(2.*R+top);
+  float dotR=R*sunlight;
+  float dist=rise/(dotR+sqrt(dotR*dotR+rise));
+  vec2 shadowUV=(coordinates(R*p+solar*dist)-.5)*vec2(60.,30.)+vec2(100.16,-23.)/6.;
+  float shade=textureGrad(gulf,shadowUV,dx*2.8,dy*2.8).g;
+  float density=max(0.,base+sharp*(.18*curls.b+.16*caps.b+.077*lace.b)*smoothstep(.012,.12,base));
+  float veil=smoothstep(.011,.264,density);
+  // The bright edge faces the sun, the opposite rim is in the penumbra
+  // of the higher bank. Sample the coverage towards the sun on the same
+  // plate, not along a screen direction that turns with the camera.
+  vec2 towardSun=normalize((shadowUV-groundUV)*km+vec2(.00001))/km;
+  float ahead=textureGrad(gulf,grid+displacement/km+.372*towardSun,dx*1.35,dy*1.35).g;
+  float selfShadow=smoothstep(-.062,.408,ahead-.94*base+sharp*(.175*caps.r-.28*curls.r));
+  float bumps=sharp*(.71*caps.g+.67*curls.b+.33*lace.g);
+  float topLight=min(1.,1.08*sqrt(max(0.,density))+.095);
+  vec3 cloud=mix(vec3(.088,.146,.232),vec3(.91,.98,1.02),topLight);
+  cloud*=max(.37,.88+bumps)*(.805+.55*sunlight);
+  cloud*=mix(vec3(1.),vec3(.325,.42,.56),selfShadow);
+  vec2 drift=groundUV*km*.004;
+  vec3 sweep=textureGrad(turbulence,drift+.055*curls.rg,gradX*.004,gradY*.004).rgb-.49;
+  vec3 ocean=vec3(.0032,.021,.086)+vec3(.004,.021,.046)*(sweep.g+.24*sweep.r+.12*caps.b);
+  ocean+=vec3(1.,.955,.87)*glint*(1.+.72*sweep.b+.33*curls.r);
+  ocean*=1.-.42*smoothstep(.02,.45,shade);
+  return mix(ocean,cloud,veil);
+}
 void main(){
   vec3 dir=normalize(ray);
   float cosine=dot(dir,solar);
@@ -116,17 +161,31 @@ void main(){
       vec3 local=textureGrad(laguna,clamp(patchUV,vec2(.002),vec2(.998)),dx,dy).rgb;
       atlas=mix(atlas,local*.947,tile);
     }
-    float water=smoothstep(.0015,.032,atlas.b-atlas.r);
+    // Blue chroma alone classifies nearly neutral cloud tops as ocean.
+    // The broad-band reflectance gate suppresses JPEG chroma block edges
+    // in the sunlit MODIS cloud deck without desaturating dark water.
+    float water=smoothstep(.0015,.032,atlas.b-atlas.r)*(1.-smoothstep(.024,.136,min(atlas.r,atlas.g)));
     vec3 surface=mix(atlas*vec3(.85,.97,1.),vec3(.002,.013,.064)+atlas*vec3(.181,.303,.561),water);
     float glint=max(0.,dot(reflect(dir,p),solar));
     surface+=vec3(1.,.955,.87)*water*(.163*pow(glint,82.)+1.17*pow(glint,432.));
+    // Only the offshore region has a dark water background. Preserve the
+    // shoreline, shallow water and the Rio Grande delta in the survey.
+    float sector=0.;
+    if(leg==2.||leg==3.)sector=mask*smoothstep(-97.035,-96.90,province.x)*
+      (1.-smoothstep(26.7,27.32,province.y))*smoothstep(12.,27.,alt);
+    vec3 marine=vec3(0.);
+    if(sector>0.&&localDay>.07){
+      marine=marineClouds(dir,p,texel,localDay,ux*vec2(60.,30.),uy*vec2(60.,30.),
+        .163*pow(glint,82.)+1.17*pow(glint,432.));
+    }else sector=0.;
     // Geographic advection and a separate cloud altitude give true parallax
     // between cloud tops, the shadows underneath them and the coastline.
     float height=min(alt*.71,5.4);
     vec2 c=coordinates(pointAt(dir,shellDistance(dir,height)));
     vec2 q=(c-.5)*vec2(64.,36.);
     float bias=leg==6.?-.054:leg==5.?-.018:-.077;
-    vec3 cloud=field(q,bias,day<.001);
+    vec3 cloud=vec3(0.);
+    if(sector<1.)cloud=field(q,bias,day<.001);
     // At night the directional-light term is zero. Over the surveyed
     // Gulf the MODIS plate already contains the larger cloud shadows.
     vec3 shade=cloud;
@@ -145,6 +204,7 @@ void main(){
     float tone=.83+.41*max(0.,localDay);
     vec3 bank=mix(vec3(.256,.371,.56),vec3(1.25,1.28,1.33),direct)*tone;
     vec3 ground=mix(surface*(1.-.55*shadow),bank,cloud.x*.963);
+    ground=mix(ground,marine,sector);
     float air=sat((1.-exp(-t*.00071))*(1.-.53*cosineView));
     vec3 rayleigh=mix(vec3(.016,.081,.29),vec3(.11,.262,.603),rim);
     ground=ground*mix(.68,1.12,sat(localDay*1.64));

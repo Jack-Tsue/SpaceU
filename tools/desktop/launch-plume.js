@@ -158,11 +158,16 @@ const steamVertex=`
   attribute vec4 life;
   varying vec2 uvp;
   varying vec4 state;
+  varying vec2 elevation;
   void main(){
     uvp=uv*2.-1.;
     state=life;
     vec4 center=modelViewMatrix*vec4(particle.xyz,1.);
-    center.xy+=position.xy*particle.w*vec2(1.,.82);
+    vec2 offset=position.xy*particle.w*vec2(1.,.82);
+    center.xy+=offset;
+    // Project world up onto the billboard. The ground plane clips the
+    // turbulent skirt, including on the steep overhead camera.
+    elevation=vec2(particle.y+dot(offset,viewMatrix[1].xy),particle.w*.45*viewMatrix[1].z);
     gl_Position=projectionMatrix*center;
   }`
 
@@ -172,6 +177,7 @@ const steamFragment=`
   uniform vec3 viewSun;
   varying vec2 uvp;
   varying vec4 state;
+  varying vec2 elevation;
   void main(){
     vec2 p=uvp;
     float rr=dot(p,p);
@@ -199,7 +205,23 @@ const steamFragment=`
     float rim=1.-smoothstep(.05,.32,thickness);
     float light=clamp(.16+.59*sun+.21*p.y+.52*cloud+.24*rim-.46*shadow,0.,1.);
     vec3 shade=mix(vec3(.105,.137,.185),vec3(1.26,1.23,1.16),light*light);
-    shade=mix(shade,mix(vec3(.29,.35,.433),vec3(1.3,1.31,1.34),light),landing);
+    if(landing>.5){
+      // A low sheet of spray fans out before the edge of the wall jet
+      // rolls up. Sunlight only reaches the exposed crests of that roll.
+      float edge=smoothstep(.0,.22,thickness);
+      float top=elevation.x+elevation.y*sqrt(max(.0,1.-rr));
+      float height=smoothstep(3.,33.,top+cloud*10.);
+      // A crest can shade the body even when a front-lit droplet faces
+      // the observer. Sample along the incoming light in the flow field.
+      float column=texture2D(curls,q+spin*(sunDir*vec2(.18,.095))).r;
+      float shelter=smoothstep(-.14,.31,column-base.r-.14*dot(p,sunDir));
+      float front=clamp(.68*sun+.32*light,0.,1.);
+      float sky=.21+.54*height+.27*rim+.19*front;
+      float cover=.5*shadow+.31*shelter+.66*(1.-height)+.17*edge;
+      float lit=clamp(front+.08+.15*rim-cover,0.,1.);
+      shade=vec3(.122,.143,.168)*sky+vec3(.91,.85,.757)*lit*lit;
+      alpha*=smoothstep(-1.2,1.8,top+1.07*cloud);
+    }
     float heat=groundHeat*exp(-5.3*age)*(.47+.96*state.w)*(1.1-.35*p.y+.53*cloud);
     shade+=vec3(2.21,.66,.13)*heat;
     gl_FragColor=vec4(shade,alpha*state.z);
@@ -286,7 +308,7 @@ export function makeLaunchPlume(scene,booster,geometry,seed,ship){
     uniforms.groundHeat.value=landing?.035*power:power*Math.max(0,1-s.h/133)
     const {profile,scale}=globalThis.spaceuVisuals
     const count=profile==='low'||scale<.7?32:profile==='high'?cap:52
-    const fade=Math.min(1,(ceiling-s.h)/(ceiling*.58),1-post/4)*(landing?(upper?.042:.68):1)
+    const fade=Math.min(1,(ceiling-s.h)/(ceiling*.58),1-post/4)*(landing?(upper?.042:.79):1)
     const eye=cam.position
     active.length=0
     for(let i=0;i<count;i++){
@@ -303,11 +325,12 @@ export function makeLaunchPlume(scene,booster,geometry,seed,ship){
       if(landing){
         // Radial wall jet at the pad. The ship stops much higher, so very
         // little of its already attenuated exhaust reaches the apron.
-        const a=i*2.39996323, r=speed*(7+91*age)
-        b.x=(s.x||0)+Math.cos(a)*r+age*age*27
+        const a=i*2.39996323, r=speed*(7+105*age-23*age*age)
+        const curl=Math.sin(age*2.6)*age*(.19+.81*b.id*b.id)
+        b.x=(s.x||0)+Math.cos(a)*r+age*age*22
         b.z=(s.z||0)+Math.sin(a)*r
-        b.size=(14+age*46)*(.8+.47*b.id)
-        b.y=3+age*(7+7*b.gust)
+        b.size=(14+age*38+14*curl)*(.8+.47*b.id)
+        b.y=2+age*(5+6*b.gust)+curl*24
       }
       b.depth=(b.x-eye.x)**2+(b.y-eye.y)**2+(b.z-eye.z)**2
       b.age=age

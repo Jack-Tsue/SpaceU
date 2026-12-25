@@ -51,12 +51,12 @@ export function trackingShot(s,post,view,cam,aim,pos,roll,ar){
     roll=.038
   }else if(n===4){
     const down=1-ease((h-4)/92)
-    aim.y-=4-2*down
-    aim.x+=1.4
-    range=379+down*137
-    span=141-22*down
-    yaw=-.48-.107*down
-    pitch=.146-.075*down
+    aim.y+=-4+6.4*down
+    aim.x+=1.4+2*down
+    range=364-70*down
+    span=146-7*down
+    yaw=-.423-.124*down
+    pitch=.132-.202*down
     roll=0
   }else if(n===5&&s.eventT<0){
     range=156
@@ -85,10 +85,10 @@ export function trackingShot(s,post,view,cam,aim,pos,roll,ar){
     const final=1-ease((h-2)/149)
     aim.y-=mix(5,1.7,final)
     aim.x+=1.5
-    range=231-31*flip
-    span=(104+12*final-16*flip)*Math.max(1,1.24/ar)
-    yaw=.302+.114*final-.22*flip
-    pitch=-.492+.161*final-.093*flip
+    range=223-64*final-34*flip
+    span=(104+17*final-16*flip)*Math.max(1,1.24/ar)
+    yaw=.302+.034*final-.22*flip
+    pitch=-.49-.05*final-.093*flip
     roll=0
   }else return roll
   const shut=s.done==='caught'||s.done==='win'&&(n===4||n===8)?ease(post/3):0
@@ -103,6 +103,25 @@ export function trackingShot(s,post,view,cam,aim,pos,roll,ar){
     pos.y+=buffet*Math.cos(77.45*t)
   }
   return roll
+}
+
+// The two vehicles rotate independently after separation. Frame their
+// current nose and engine positions rather than estimating a zoom from
+// elapsed time. The lower fifth of the panel is reserved for instruments.
+export function frameStages(eye,rocket,ship,booster){
+  const locate=(part,y)=>part.position.clone().set(0,y,0).applyQuaternion(part.quaternion)
+    .add(part.position).applyQuaternion(rocket.quaternion).add(rocket.position)
+  const nose=locate(ship,52.1),tail=locate(booster,-68)
+  const aim=nose.clone().lerp(tail,.5)
+  const inv=eye.quaternion.clone().invert()
+  const slope=Math.tan(eye.fov*Math.PI/360)
+  const reserve=(point,r)=>{
+    const v=point.sub(aim).applyQuaternion(inv)
+    return v.z+r+Math.max((Math.abs(v.x)+r)/(.89*eye.aspect),(Math.abs(v.y)+r)/.70)/slope
+  }
+  const dist=Math.max(145,reserve(nose,3.1),reserve(tail,5.35),
+    reserve(locate(ship,4),9.1),reserve(locate(booster,-2),10.4))
+  eye.position.set(0,0,dist).applyQuaternion(eye.quaternion).add(aim)
 }
 
 // Aft-facing cameras are rigidly mounted near a forward flap. A shared

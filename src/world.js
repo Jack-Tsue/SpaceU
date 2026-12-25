@@ -102,7 +102,7 @@ export async function setup(canvas){
 /*@end*/ scene.add(rocket)
  let exhibit
  const effects=makeFX(scene,rocket,ship)
- const feeds=makeFeed(renderer,scene,ship,rocket),glass=makeGlass(renderer)
+ const feeds=makeFeed(renderer,scene,ship,rocket/*@desktop*/,booster/*@end*/),glass=makeGlass(renderer)
  const orbit=makeOrbit(scene,rocket,booster,ship,sun,fill,sunDir,[district,mount,tower]/*@desktop*/,{...planet,laguna:coast.laguna}/*@end*/)/*@desktop*/
  let solarEpoch=0
  function setDaylight(stage){

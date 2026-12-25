@@ -13,7 +13,7 @@ import {radiance} from './entry-heat.js'
 import {makeOverflight} from './descent.js'
 import {makeCloudHistory} from './cloud-history.js'
 import {orbitLighting} from './planet.js'
-import {hullCamera,trackingShot} from './optics.js'
+import {frameStages,hullCamera,trackingShot} from './optics.js'
 import {makeFlightPlumes,plumeState} from './engines.js'
 import {createHash} from 'node:crypto'
 function rig(){
@@ -183,6 +183,7 @@ test('cumulus follows wind and camera motion, resamples exposed edges and discar
    assert.equal(camera,cam)
    const m=scene.children[0]?.material,u=m?.uniforms
    assert.notEqual(u?.historyAir?.value,to.texture)
+   if(m)assert.equal(m.fragmentShader.includes('#define STAGGERED_CLOUDS'),m.name==='Staggered cumulus')
    passes.push([scene===layer?'full':m.name,to.width,to.height,u])
  }}
  const render=makeCloudHistory(T,renderer,'',{},full)
@@ -352,6 +353,86 @@ test('nozzle wake follows the booster, resets after launch and limits steam inst
    assert.equal(dust.visible,false)
  }finally{delete globalThis.spaceuVisuals}
 })
+test('return spray preserves world positions and sunlight across cameras and clears after shutdown',()=>{
+ const scene=new T.Scene(),booster=new T.Group(),ship=new T.Group()
+ const dir=new T.Vector3(...sunlight(380))
+ const v=globalThis.spaceuVisuals={scale:1,profile:'high',sunDir:dir.clone()}
+ try{
+   scene.add(booster,ship)
+   const plume=makeLaunchPlume(scene,booster,new T.PlaneGeometry(),new Float32Array(65536).fill(.45),ship)
+   const dust=scene.getObjectByName('Deluge steam and ejecta')
+   const {particle,life}=dust.geometry.attributes
+   const s={stage:4,lit:true,t:9,wait:1,h:2,x:1.1,z:-1.7}
+   const cam=new T.PerspectiveCamera(44,1.6,.18,52000)
+   const update=(post=0)=>plume.update(s,s.t+post,1,1,cam,post)
+   const cells=[]
+   for(const pos of [[-143,57,250],[-11,201,33]]){
+     cam.position.set(...pos)
+     cam.lookAt(0,75,0)
+     cam.updateMatrixWorld()
+     update()
+     assert.ok(dust.visible)
+     const sun=dust.material.uniforms.viewSun.value.clone().transformDirection(cam.matrixWorld)
+     assert.ok(sun.distanceTo(dir)<1e-6)
+     const all=[]
+     let dist=Infinity
+     for(let i=0;i<dust.geometry.instanceCount;i++){
+       const p=new T.Vector3().fromBufferAttribute(particle,i)
+       const r=p.distanceToSquared(cam.position)
+       assert.ok(r<=dist+.01&&p.y>0&&particle.getW(i)>0)
+       assert.ok(life.getZ(i)>=0&&life.getZ(i)<=1)
+       all.push(p)
+       dist=r
+     }
+     cells.push(all.sort((a,b)=>a.x-b.x))
+   }
+   assert.equal(cells[0].length,72)
+   assert.deepEqual(cells[0],cells[1])
+   assert.deepEqual(v.sunDir,dir)
+   update(4)
+   assert.equal(dust.visible,false)
+ }finally{delete globalThis.spaceuVisuals}
+})
+
+test('the tracking feed keeps both separating vehicles clear of the HUD and centre split',()=>{
+ const rocket=new T.Group(),ship=new T.Group(),booster=new T.Group()
+ rocket.add(ship,booster)
+ rocket.position.set(9,5,14)
+ ship.rotation.y=Math.PI/2
+ const eye=new T.PerspectiveCamera(42,1,.18,52000)
+ eye.position.set(-.37,.37,1)
+ eye.lookAt(0,0,0)
+ eye.rotateZ(-.18)
+ const inspect=(part,y,r)=>{
+   for(let i=0;i<8;i++){
+     const theta=i*Math.PI/4
+     const point=new T.Vector3(r*Math.cos(theta),y,r*Math.sin(theta))
+     const {x,y:v,z}=part.localToWorld(point).project(eye)
+     assert.ok(Math.abs(x)<.90&&Math.abs(v-.144)<.71&&z>0&&z<1,
+       `projection ${x},${v},${z} at aspect ${eye.aspect} and offset ${ship.position.y}`)
+   }
+ }
+ for(const ar of [.55,.80,8/9,1.17,1.59]){
+   eye.setViewOffset(1000*ar,1000,0,72,1000*ar,1000)
+   for(const angle of [58,66,75])for(const roll of [-.07,.07])for(const dy of [0,2,12,30,46,64]){
+     rocket.rotation.set(roll,0,-angle*Math.PI/180,'ZXY')
+     ship.position.y=5.5+dy
+     booster.position.y=-dy*.4
+     booster.rotation.set(0,Math.PI,-.097*dy/27)
+     rocket.updateMatrixWorld()
+     const pose=[ship,booster].map(p=>p.matrixWorld.clone())
+     frameStages(eye,rocket,ship,booster)
+     eye.updateMatrixWorld()
+     inspect(ship,52.1,1)
+     inspect(ship,44,6)
+     inspect(ship,5,9)
+     inspect(booster,-2,10)
+     inspect(booster,-68,4.6)
+     assert.deepEqual([ship.matrixWorld,booster.matrixWorld],pose)
+   }
+ }
+})
+
 test('mounted optics preserve camera basis and keep polar limits finite',()=>{
   const ship=new T.Group(),rocket=new T.Group(),cam=new T.PerspectiveCamera()
   ship.rotation.y=-Math.PI/2;ship.position.y=5.5;rocket.rotation.z=.8

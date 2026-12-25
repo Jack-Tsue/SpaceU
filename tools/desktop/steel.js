@@ -86,6 +86,12 @@ const reflections = /* glsl */ `
       skySteel *= .075;
       gilding *= .29;
     }
+    // On return the heated barrel scatters broad reflections. Preserve
+    // the sharp reflection at the solar angle and the direct-light term.
+    float returned = condition.w * (1. - step(.5, condition.y));
+    radiance *= 1. - .36 * returned * gloss;
+    skySteel *= 1. - .77 * returned;
+    gilding *= mix(1., .58 + .35 * pow(saturate(along), 18.), returned);
     radiance += envMapIntensity * specLevel *
       ((skySteel + gilding) * (.19 + .81 * horizon) * gloss
       + vec3(.32, .57, .93) * (.088 + .67 * limb * limb) * polish);

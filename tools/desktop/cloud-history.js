@@ -36,7 +36,8 @@ const combine=`
     vec4 a=sampleAt(ij-ax),b=sampleAt(ij+ax);
     vec4 c=sampleAt(ij-ay),d=sampleAt(ij+ay);
     vec4 lo=min(min(a,b),min(c,d)),hi=max(max(a,b),max(c,d));
-    vec4 local=fresh?sampleAt(ij):(a+b+c+d)*.25;
+    vec4 mean=(a+b+c+d)*.25;
+    vec4 local=fresh?mix(sampleAt(ij),mean,.61):mean;
     // Reproject a point inside the cloud bank in its wind-relative frame.
     // Bound the contribution against the current samples at evolving edges.
     vec3 prior=dir+travel*(dir.y/bank);
@@ -46,7 +47,10 @@ const combine=`
     float valid=step(.001,clip.w)*smoothstep(.5,2.,min(border.x,border.y));
     vec4 old=texture2D(historyAir,clamp(q,vec2(.0),vec2(1.)));
     vec4 safe=clamp(old,min(lo,local)-.017,max(hi,local)+.017);
-    float weight=(fresh?.22:.81)*valid*(1.-.68*smoothstep(.09,.54,abs(local.a-old.a)));
+    // Over thin, distant clouds, adjacent rays see different gaps in the
+    // bank. Weight the wind-corrected history more strongly when stable.
+    float confidence=1.-smoothstep(.08,.52,max(abs(local.z-old.z),abs(local.a-old.a)));
+    float weight=mix(.53,fresh?.86:.92,confidence)*valid;
     gl_FragColor=mix(local,safe,weight);
   }`
 
@@ -76,7 +80,7 @@ export function makeCloudHistory(T,renderer,volume,shared,full){
     scene.add(mesh)
     return scene
   }
-  const march=pass('Staggered cumulus',volume+sampleRays,{...shared,...grid})
+  const march=pass('Staggered cumulus','#define STAGGERED_CLOUDS\n'+volume+sampleRays,{...shared,...grid})
   const blend=pass('Wind-relative cloud resolve',combine,params)
   let last=full
   return (camera,stage,time,layer,enabled)=>{
