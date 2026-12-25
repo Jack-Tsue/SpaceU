@@ -40,7 +40,9 @@ jobs:
       - id: meta
         run: echo "version=$(node -p 'require("./package.json").version')" >> "$GITHUB_OUTPUT"
       - name: Check publication inputs and dependency integrity
-        run: npm run release:check
+        run: |
+          npm run release:check
+          npm audit --audit-level=moderate
       - name: Build all targets and test Web and TapTap campaigns
         run: npm run ci
       - name: Validate the release manifest and checked-in offline game
@@ -150,18 +152,18 @@ jobs:
           unset GH_TOKEN
           node tools/deploy/runner.mjs stage
       - name: Confirm main still points to this build
-        if: steps.stage.outputs.live == 'false'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
           test "$sha" = "$GITHUB_SHA"
           echo "MAIN_SHA=$sha" >> "$GITHUB_ENV"
-      - name: Publish community build and submit the same snapshot for review
-        if: steps.stage.outputs.live == 'false'
+      - name: Check the publisher for live builds or publish and submit a new snapshot
         env:
           TAPTAP_PLAY_TOKEN: ${{ secrets.TAPTAP_PLAY_TOKEN }}
-        run: node tools/deploy/runner.mjs publish
+          TAPTAP_ALLOW_BUNDLED_COMMENTS: ${{ vars.TAPTAP_ALLOW_BUNDLED_COMMENTS }}
+          MODE: ${{ steps.stage.outputs.live == 'true' && 'verify-live' || 'publish' }}
+        run: node tools/deploy/runner.mjs "$MODE"
       - name: Archive the sanitized receipt even if review is pending
         if: always() && hashFiles('build/receipt.json') != ''
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6

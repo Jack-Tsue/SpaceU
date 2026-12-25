@@ -21,7 +21,16 @@ export function cli(...args){
   }
   return v
 }
-export async function authenticate(token){
+export const deviceName='SpaceU GitHub Actions'
+export function checkPublisher(info,allowBundled=false){
+  ensure(info?.name===deviceName,'仅允许 SpaceU 专用设备。')
+  const names=Array.isArray(info.scopes)?[...info.scopes].sort().join(','):''
+  const games='games:publish,games:read'
+  const bundled='comments:read,comments:reply,comments:write,'+games
+  ensure(names===games||(allowBundled&&names===bundled),'TapTap 实际签发的权限与授权范围不符。请检查设备权限。')
+  ensure(Date.parse(info.expiresAt)>Date.now(),'TapTap 授权已过期或有效期未知。')
+}
+export async function authenticate(token,allowBundled=false){
   ensure(!!token,'缺少生产环境密钥 TAPTAP_PLAY_TOKEN。')
   const r=await fetch(binding.api,{method:'POST',redirect:'error',signal:AbortSignal.timeout(20000),
     headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},
@@ -29,7 +38,7 @@ export async function authenticate(token){
   ensure(r.ok,'TapTap 授权无效或已过期，请重新初始化。')
   const me=await r.json()
   ensure(/^\d+$/.test(String(me.user?.id)),'TapTap 账号不匹配。')
-  ensure(me.token?.scopes?.length===2&&['games:read','games:publish'].every(s=>me.token?.scopes?.includes(s)),'TapTap 权限不足。')
+  checkPublisher(me.token,allowBundled)
   if(me.token.expiresAt&&Date.parse(me.token.expiresAt)<Date.now()+7*86400000)
     console.warn('::warning::TapTap 凭证即将过期，请重新授权。')
   return me.user.id

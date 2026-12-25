@@ -4,8 +4,8 @@
 
 ## 日常开发
 
-1. 从最新 `main` 创建短期功能分支，用 GitHub 隐私邮箱提交。使用 Node 24.5 或更新版本，Actions 固定使用 24.24.0。
-2. 执行 `npm ci --ignore-scripts --no-audit --no-fund`。修改玩法后可执行 `npm run test:web` 或 `npm run test:taptap`。涉及地形和模型时先执行 `npm run build:taptap`，保留 `release/packed/` 下更新的压缩资源。
+1. 执行 `git fetch origin main`，从最新 `origin/main` 创建短期功能分支，用 GitHub 隐私邮箱提交。使用 Node 24.5 或更新版本，Actions 固定使用 24.24.0。
+2. 执行 `npm ci --ignore-scripts --no-audit --no-fund`。运行 `npm audit --audit-level=moderate` 检查依赖，云端也会执行。修改玩法后可执行 `npm run test:web` 或 `npm run test:taptap`。涉及地形和模型时先执行 `npm run build:taptap`，保留 `release/packed/` 下更新的压缩资源。
 3. 需要升级版本时执行 `npm version patch --no-git-tag-version` 或 `npm version minor --no-git-tag-version`。已有目标版本时跳过。
 4. 执行 `npm run ci` 和 `npm run verify`。如需同时生成 Windows 包并执行离线演练，可直接执行 `npm run check:all`。
 5. 审查变更，提交源码、测试、同步的两个 package 文件，以及生成的 `dist/index.html`、`tools/deploy/target.json` 和需要更新的压缩资源。不要纳入账号配置、回执、开发机设置或私有资产。提交后执行 `npm run release:check`。先推送功能分支，待 [SpaceU 工作流](https://github.com/Jack-Tsue/SpaceU/actions/workflows/ci.yml) 通过再合入 `main`。
@@ -32,13 +32,15 @@ Actions 的 Artifacts 提供上述平台产物。用版本和提交编号区分�
 
 ## TapTap 首次配置与续期
 
-原作品为 [SpaceU](https://play.taptap.com/g/82dj5w-spaceu)。云端使用 GitHub 的 `taptap-production` 环境，分支策略仅允许 main。唯一密钥是环境级 `TAPTAP_PLAY_TOKEN`。仅授权游戏读取、游戏发布。不要上传个人登录文件或个人通用令牌。
+原作品为 [SpaceU](https://play.taptap.com/g/82dj5w-spaceu)。云端使用 GitHub 的 `taptap-production` 环境，分支策略仅允许 main。唯一密钥是环境级 `TAPTAP_PLAY_TOKEN`。只申请读取和发布游戏。不要上传个人登录文件或个人通用令牌。
 
 在原作者电脑安装 GitHub CLI，登录仓库所有者，并保留官方 CLI 和本地作品绑定。通过 `npm run setup:delivery` 核实生产环境并完成一次设备授权。续期使用 `npm run setup:delivery -- --rotate`。此命令只配置环境，不推代码、不发布、不触发工作流。工具摘要不一致时先核对官方版本。
 
-- `npm run verify:live` 读取社区和推荐两个公开入口。已批准的相同快照无需凭据即可复核。新内容必须先配置专用密钥。
+工具会核对实际签发的设备名称、账号、权限及到期时间。若平台额外签发评论读取、回复、写入权限，默认拒绝保存。只有作者明确接受这三项附加权限后，才可在上述命令末尾增加 `--allow-bundled-comments`（首次配置为 `npm run setup:delivery -- --allow-bundled-comments`）。环境变量 `TAPTAP_ALLOW_BUNDLED_COMMENTS` 标明这项选择。即使开启，发布任务也不会调用评论接口。出现其他权限组合仍然停止。若不接受附加权限，可继续本机发布。
+
+- `npm run verify:live` 读取社区和推荐两个公开入口。已批准的相同快照无需凭据即可复核。配置专用密钥后，云端还会以只读方式核对设备和原作品，并在回执标记 `publisherVerified`。云端发布新内容必须先配置专用密钥。
 - 若需从原作者电脑直接发布，完成代码审查后使用 `npm run release:local`。它先运行本地验收、Windows 打包和 Steam 演练，再调用已登录的本地 TapTap 官方工具。仅需要单独发布已测试的 TapTap 包时，依次执行 `npm run prepare:taptap` 和 `npm run publish:taptap`。不要与云端任务同时上传。
-- 本地 `release/receipt.json` 记录上次核实的社区快照。云端以 `tools/deploy/target.json` 的上一快照为更新条件。遇到线上漂移、其他版本在审、平台优化或合并冲突会停止。先以官方状态核对实际社区快照和审核意见，再重新验收。不要强制覆盖、撤回推荐或伪造基线。
+- 生成下一版时优先使用已拉取的 `origin/main` 目标，无远端记录时才参考本地 `release/receipt.json`。云端以 `tools/deploy/target.json` 的上一快照为更新条件。遇到线上漂移、其他版本在审、平台优化或合并冲突会停止。先以官方状态核对实际社区快照和审核意见，再重新验收。不要强制覆盖、撤回推荐或伪造基线。
 - 工作流回执只记录公开作品、快照、时间、提交及审核状态。进入队列不代表已通过。审核完成后再次运行公开入口检查。回滚应在新版本中恢复已验证内容，按正常流程发布。
 
 ## Steam

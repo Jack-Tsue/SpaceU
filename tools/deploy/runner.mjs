@@ -36,10 +36,23 @@ try{
       fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,line+'\n')
     }
     fs.appendFileSync(process.env.GITHUB_OUTPUT,'live='+live+'\n')
-  }else if(stage==='publish'){
+  }else if(stage==='publish'||stage==='verify-live'){
     validateCli()
     assert.deepEqual(files('play'),read('build/manifest.json').tap)
-    const user=await authenticate(process.env.TAPTAP_PLAY_TOKEN)
+    if(stage==='verify-live'&&!process.env.TAPTAP_PLAY_TOKEN){
+      console.log('Public snapshot verified. No cloud publisher configured.')
+      process.exit(0)
+    }
+    const user=await authenticate(process.env.TAPTAP_PLAY_TOKEN,process.env.TAPTAP_ALLOW_BUNDLED_COMMENTS==='true')
+    if(stage==='verify-live'){
+      const state=cli('status','play')
+      assert.ok(state.game?.id===binding.game&&state.game.community?.snapshot===target.snapshot&&state.localSnapshot===target.snapshot,'Unexpected game or snapshot')
+      const receipt=read('build/receipt.json')
+      assert.ok(receipt.recommended&&receipt.snapshot===target.snapshot)
+      save({...receipt,publisherVerified:true},target)
+      console.log('Dedicated publisher and live game verified in read-only mode.')
+      process.exit(0)
+    }
     const receipt=publish(target,cli,r=>save(r,target),user)
     const review=receipt.review?'#'+receipt.review.id+' · '+receipt.review.status:'already recommended'
     const line='SpaceU v'+target.version+' · [TapTap]('+binding.url+') · '+target.snapshot+' · '+review

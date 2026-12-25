@@ -24,7 +24,15 @@ export function nextPlan(base,report){
   const id=snapshot(report.tap)
   return validatePlan({version:report.version,previous:base.snapshot===id?base.previous:base.snapshot,snapshot:id})
 }
-// A series of local iterations must always refer back to the same deployed main.
+// GitHub deployments do not update the developer's local receipt. Prefer the
+// fetched main target and fail closed at publish time if it isn't actually live.
+export function releaseBase(current,main,receipt){
+  if(main)return validatePlan(main)
+  if(!receipt)return {...current,snapshot:current.previous}
+  assert.equal(receipt.game,binding.game)
+  assert.match(receipt.snapshot,/^[0-9a-f]{20}$/)
+  return {...current,snapshot:receipt.snapshot}
+}
 export function recordPlan(report){
   const current=validatePlan(read(targetFile))
   if(process.env.CI||process.env.GITHUB_ACTIONS){
@@ -32,20 +40,14 @@ export function recordPlan(report){
     assert.equal(current.version,report.version)
     return
   }
-  let base
+  let raw
   try{
-    base=JSON.parse(execFileSync('git',['show','origin/main:'+targetFile],{encoding:'utf8',stdio:['ignore','pipe','ignore']}))
+    raw=execFileSync('git',['show','refs/remotes/origin/main:'+targetFile],{encoding:'utf8',stdio:['ignore','pipe','ignore']})
   }catch{
     // First adoption, or a standalone source archive without origin/main.
-    base={...current,snapshot:current.previous}
   }
-  // A skipped or unsuccessful main deployment may be behind origin/main.
-  if(existsSync('release/receipt.json')){
-    const receipt=read('release/receipt.json')
-    assert.equal(receipt.game,binding.game)
-    assert.match(receipt.snapshot,/^[0-9a-f]{20}$/)
-    base={...current,snapshot:receipt.snapshot}
-  }
+  const base=releaseBase(current,raw&&JSON.parse(raw),
+    !raw&&existsSync('release/receipt.json')?read('release/receipt.json'):null)
   const next=nextPlan(base,report)
   if(JSON.stringify(next)!==JSON.stringify(current))write(targetFile,next)
 }

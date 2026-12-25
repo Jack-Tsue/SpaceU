@@ -5,7 +5,7 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {read} from '../gate.mjs'
 import {binding,cliPath,environment,repo,repositoryId} from './plan.mjs'
-import {validateCli,cli,authenticate} from './taptap.mjs'
+import {validateCli,cli,authenticate,deviceName,checkPublisher} from './taptap.mjs'
 
 const endpoint='repos/'+repo, scope=endpoint+'/environments/'+environment
 const secretName='TAPTAP_PLAY_TOKEN'
@@ -27,7 +27,7 @@ function restrict(){
   assert(String(v.id)===repositoryId&&v.full_name===repo&&v.permissions?.admin&&v.default_branch==='main'&&!v.archived,'仓库或管理员权限不匹配。')
   assert(api('user').login===v.owner.login,'请使用原仓库所有者账号。')
   const names=gh(['api',endpoint+'/environments?per_page=100','--paginate','--jq','.environments[].name']).trim().split('\n')
-  if(!names.some(n=>n.toLowerCase()===environment))
+  if(!names.some(n=>n.toLowerCase()===environment)||api(scope).deployment_branch_policy===null)
     api(scope,'PUT',{deployment_branch_policy:{protected_branches:false,custom_branch_policies:true}})
   const policy=api(scope).deployment_branch_policy
   assert(policy?.custom_branch_policies&&!policy.protected_branches,'环境已有其他限制，请先核查。')
@@ -49,13 +49,16 @@ async function setup(){
     const config=join(dir,'device.json')
     const clean=Object.fromEntries(Object.entries(process.env).filter(([k])=>/^(PATH|HOME|USERPROFILE|SYSTEMROOT|TMP|TEMP|TMPDIR|LANG)$/i.test(k)))
     console.log('请在官方页面授权 SpaceU GitHub Actions 读取和发布游戏。不要将授权信息粘贴到聊天或仓库。')
-    const login=spawnSync(process.execPath,[cliPath,'login','--name','SpaceU GitHub Actions','--server',binding.api],
+    const login=spawnSync(process.execPath,[cliPath,'login','--name',deviceName,'--server',binding.api],
       {env:{...clean,TAPTAP_PLAY_CONFIG:config},timeout:660000,stdio:'inherit'})
     assert(login.status===0,'未完成设备授权。')
     const entry=read(config).servers?.[binding.api]
     assert(entry?.token&&String(entry.user?.id)===String(owner),'授权账号与本机原作者不一致。')
-    assert(String(await authenticate(entry.token))===String(owner),'授权复核失败。')
+    const allow=process.argv.includes('--allow-bundled-comments')
+    checkPublisher(entry.tokenInfo,allow)
+    assert(String(await authenticate(entry.token,allow))===String(owner),'授权复核失败。')
     restrict()
+    gh(['variable','set','TAPTAP_ALLOW_BUNDLED_COMMENTS','--repo',repo,'--env',environment,'--body',String(allow&&entry.tokenInfo.scopes.length===5)])
     gh(['secret','set',secretName,'--repo',repo,'--env',environment],entry.token)
     assert(hasKey(),'环境密钥保存后复核失败。')
     console.log('main 专用发布凭据已配置，有效期至 '+String(entry.tokenInfo.expiresAt).slice(0,10))

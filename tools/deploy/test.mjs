@@ -3,8 +3,8 @@ import assert from 'node:assert/strict'
 import {mkdtempSync,writeFileSync,readFileSync,mkdirSync,rmSync} from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import {repo,repositoryId,binding,checkContext,snapshot,verifyArtifact,nextPlan} from './plan.mjs'
-import {publish} from './taptap.mjs'
+import {repo,repositoryId,binding,checkContext,snapshot,verifyArtifact,nextPlan,releaseBase} from './plan.mjs'
+import {publish,deviceName,checkPublisher} from './taptap.mjs'
 import {files,write} from '../gate.mjs'
 
 const sha='1'.repeat(40),previous='a'.repeat(20),id='b'.repeat(20)
@@ -32,6 +32,14 @@ test('release plan advances only when content changes',()=>{
   assert.equal(p.previous,id)
   assert.deepEqual(nextPlan(p,r),p)
   assert.throws(()=>nextPlan(target,{...r,tested:false}))
+})
+test('a successful cloud update takes precedence over a stale local receipt',()=>{
+  const old={game:binding.game,snapshot:previous}
+  const current={...target,snapshot:'c'.repeat(20)}
+  const report={tested:true,version:'2.5.1',tap:{'index.html':sha}}
+  assert.equal(nextPlan(releaseBase(current,target,old),report).previous,id)
+  assert.equal(nextPlan(releaseBase(current,null,old),report).previous,previous)
+  assert.throws(()=>releaseBase(current,null,{...old,game:'unrelated'}))
 })
 test('downloaded artifacts must match tested commit and release intent',()=>scratch(()=>{
   for(const d of ['tools/deploy','build/taptap'])mkdirSync(d,{recursive:true})
@@ -106,6 +114,15 @@ for(const [label,opts] of Object.entries({
   assert.equal(f.count('apply'),0)
   if(!['wrong return','timeout'].includes(label))assert.equal(f.count('publish'),0)
 }))
+test('publisher requires a dedicated unexpired device and explicit consent to bundled scopes',()=>{
+  const device={name:deviceName,expiresAt:new Date(Date.now()+3600000).toISOString(),scopes:['games:read','games:publish']}
+  const bundled={...device,scopes:[...device.scopes,'comments:write','comments:read','comments:reply']}
+  checkPublisher(device)
+  assert.throws(()=>checkPublisher(bundled))
+  checkPublisher(bundled,true)
+  for(const extra of [{name:'personal'},{expiresAt:'2000-01-01'},{scopes:['games:read']},{scopes:[...bundled.scopes,'other']}])
+    assert.throws(()=>checkPublisher({...device,...extra},true))
+})
 test('the secret is confined to one main-only step and actions are pinned',()=>{
   const yaml=readFileSync('.github/workflows/ci.yml','utf8')
   assert.equal(yaml.match(/secrets\.TAPTAP_PLAY_TOKEN/g)?.length,1)
