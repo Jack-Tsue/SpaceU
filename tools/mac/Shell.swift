@@ -198,6 +198,9 @@ let home = URL(string: "spaceu://game/index.html")!
         let initScript = "window.__SPACEU_HOST__=Object.freeze(\(profile()));"
         scripts.addUserScript(WKUserScript(source: initScript, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         if checking {
+            if CommandLine.arguments.contains("--benchmark") && CommandLine.arguments.contains("--campaign") {
+                scripts.addUserScript(WKUserScript(source: Campaign.seed, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+            }
             let diagnosis = """
             window.addEventListener('securitypolicyviolation', e=>window.spaceuIssue='CSP '+e.violatedDirective);
             window.addEventListener('error', e=>window.spaceuIssue=(e.error?.name||'JS')+' at '+e.lineno+':'+e.colno);
@@ -215,6 +218,9 @@ let home = URL(string: "spaceu://game/index.html")!
         window.makeFirstResponder(view)
         window.makeKeyAndOrderFront(nil)
         NSApp.activate()
+        if CommandLine.arguments.contains("--benchmark") && CommandLine.arguments.contains("--fullscreen") {
+            window.toggleFullScreen(nil)
+        }
         if checking {
             verifier = Verification(view: view, store: store, change: { [weak self] in self?.setMode($0) })
         }

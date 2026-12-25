@@ -11,27 +11,36 @@ export function tune(host={},software=false){
   const stressed=(host.lowPower===true&&mode==='auto')||['critical','serious'].includes(host.thermal)
   const profile=software||stressed||mode==='performance'?'low':mode==='quality'?'high':tier
   const hz=clamp(Number(host.refreshHz)||60,30,240)
-  const target=software||host.lowPower===true?30:stressed?Math.min(45,hz):mode==='quality'?Math.min(50,hz):
+  const target=software||host.lowPower===true?30:stressed?Math.min(45,hz):
       mode==='performance'?Math.min(hz,120):Math.min(hz,60)
   const limits=budgets[profile]
   return {...limits,profile,mode,target,
+    // Near 4K on Retina, allocate bandwidth for lighting and the compositor
+    // before adding samples above physical resolution.
+    extraPixels:host.platform==='mac'?8_500_000:Infinity,
     pixels:software?1_440_000:mode==='quality'&&profile==='high'?14_750_000:limits.pixels,
     supersample:profile==='low'?1:mode==='quality'?1.45:profile==='high'?1.25:1.1}
 }
 export function pixelRatio(policy,w,h,ratio,limit,scale=1){
   const native=clamp(ratio||1,1,3)
   const quality=policy.mode==='quality'&&policy.profile==='high'
-  const wanted=Math.max(native*(quality?1.125:1),policy.supersample)
+  const pixels=Math.max(1,w)*Math.max(1,h)
+  let boost=quality?1.125:1
+  if(quality&&native>=2&&Number.isFinite(policy.extraPixels)){
+    const headroom=Math.sqrt(policy.extraPixels/pixels)/native
+    boost=clamp(Math.floor(headroom*16)/16,1,boost)
+  }
+  const wanted=Math.max(native*boost,policy.supersample)
   return Math.min(wanted,Math.sqrt(policy.pixels/(Math.max(1,w)*Math.max(1,h))),limit/Math.max(1,w,h))*scale
 }
 export function createVisuals(win){
   const dataset=win.document.documentElement.dataset
   let host=win.__SPACEU_HOST__||{},maxTexture=4096,maxSide=4096,maxAniso=4,software=false
-  let settings=tune(host),scale=1,excess=0,spare=0,warmup=.7,fastCadence=0
+  let settings=tune(host),scale=1,excess=0,spare=0,warmup=.7,fastCadence=0,debt=0
   let sun,redraw,renderer,lastWidth=0,filtered=[]
   function configure(){
     settings=tune(host,software)
-    scale=1;excess=spare=fastCadence=0;warmup=.7
+    scale=1;excess=spare=fastCadence=debt=0;warmup=.7
     dataset.spaceuMode=settings.mode
     dataset.spaceuProfile=settings.profile
     if(!sun)return
@@ -86,6 +95,16 @@ export function createVisuals(win){
       configure()
     },
     dpr(w,h){return pixelRatio(settings,w,h,win.devicePixelRatio||host.scale,maxSide,scale)},
+    // Keep the 3D scene supersampled. On Retina resolve it exactly once,
+    // in the final linear-light pass, instead of asking the compositor to
+    // shrink another large colour surface after tone mapping.
+    output(w,h,ratio,hdr){
+      const density=win.devicePixelRatio||host.scale||1
+      this.sceneWidth=Math.max(1,Math.floor(w*ratio))
+      this.sceneHeight=Math.max(1,Math.floor(h*ratio))
+      const native=hdr&&host.platform==='mac'&&density>=2&&settings.mode==='quality'
+      return native?Math.min(density,ratio):ratio
+    },
     hud(w,h){return Math.min(win.devicePixelRatio||host.scale||1,3,Math.sqrt(15_000_000/Math.max(1,w*h)),maxSide/Math.max(w,h,1))},
     adapt(dt){
       if(!Number.isFinite(dt)||dt<=0||dt>.5||win.document.hidden)return false
@@ -100,10 +119,15 @@ export function createVisuals(win){
       if(warmup>0){warmup-=dt;return false}
       const budget=1/target
       excess=dt>budget*1.27?excess+dt:Math.max(0,excess-dt*.65)
+      // A repeating 18–20 ms interval can miss 60 Hz without ever tripping
+      // the severe-stall detector. Accumulate only persistent timing debt.
+      if(settings.mode==='quality'&&target===60)
+        debt=Math.max(0,debt+Math.min(dt,budget*1.8)-budget*1.036)
       spare=dt<=budget*1.055?spare+dt:Math.max(0,spare-dt*3)
-      const next=excess>.82?Math.max(.55,scale-.09):spare>4.5?Math.min(1,scale+.045):scale
+      const next=excess>.82?Math.max(.55,scale-.09):debt>.136?Math.max(.55,scale-.055)
+        :spare>4.5&&debt<.005?Math.min(1,scale+.045):scale
       if(Math.abs(next-scale)<.001)return false
-      scale=next;excess=spare=0;warmup=.45
+      scale=next;excess=spare=debt=0;warmup=.45
       return true
     },
     painted(){

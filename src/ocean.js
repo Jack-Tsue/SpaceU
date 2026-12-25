@@ -227,7 +227,12 @@ export function waterFragment(airCode){
    /*@desktop*/${globalThis.spaceuVisuals?`
    // Broaden the track towards the horizon without blowing out the lagoon.
    float glints=.88+.32*gust.b+.56*chop.z;
-   spec=(spec/(1.+.67*spec)+.092*pow(solar,43.))*glints;
+   spec=(spec/(1.+.33*spec)+.152*pow(solar,43.))*glints;
+   // Unresolved small wave facets in the shallow inlets scatter afternoon
+   // light along a narrow path. Use the actual sun and camera vectors.
+   float trackSun=max(dot(normalize(view.xz),normalize(sunlight.xz)),0.);
+   float silver=pow(trackSun,29.)*exp(-4.7*abs(sunlight.y+view.y));
+   sea+=vec3(1.12,1.12,1.08)*silver*glints*(.74+.67*lagoon)*cloud;
    `:''}/*@end*/sea+=vec3(1.,.638,.335)*spec*(.16+.84*cloud)*(.76+a.z+b.g*.44);
    // The white lip rides the front face. Froth lingers behind the lip,
    // stretches alongshore and drains through moving holes and channels.
@@ -268,7 +273,8 @@ export function waterFragment(airCode){
    float aerated=clamp(foam+.31*curl+.14*gulf*energy*tail*(.65+bubbles),0.,1.);
    sea=mix(sea,vec3(.153,.235,.225)*(.57+.55*cloud),aerated*(1.-aerated)*1.8);
    spray*=mix(vec3(.86,.92,1.),vec3(1.04,1.,.96),clamp(.32*cloud+.77*curl,0.,1.));
-   foam=aerated;
+   foam=aerated*(1.-.85*smoothstep(1100.,3400.,dist));
+   sea=mix(sea,vec3(.03,.081,.142),.52*gulf*smoothstep(2300.,10900.,dist));
    `:''}/*@end*/sea=mix(sea,spray,clamp(foam,0.,1.));
    float alpha=mix(smoothstep(-.026,.089,field.y+.014*gust.b)*.88,mix(runup,1.,smoothstep(2.,13.,d)),gulf);
    /*@desktop*/${globalThis.spaceuVisuals?`

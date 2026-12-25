@@ -1,5 +1,6 @@
 // Linear-light camera pipeline. Display conversion is performed exactly once,
-// before the instrument glass and the separate native-density HUD.
+// with the lens in the final pass, below the separate native-density HUD.
+import {makePlasma} from './plasma.js'
 const vertex=`
 varying vec2 coord;
 void main(){coord=uv;gl_Position=vec4(position.xy,0.,1.);}`
@@ -18,12 +19,31 @@ void main(){
   vec3 c=(sampleLight(a)+sampleLight(-a)+sampleLight(b)+sampleLight(-b))*.2;
   gl_FragColor=vec4(c+sampleLight(vec2(0.))*.2,1.);
 }`
+// Integrate the broad lens kernels on the bloom pyramid. Resolving these
+// twelve taps per full-resolution fragment is costly at Retina densities.
+// Reconstruct the smooth result once, retaining the original HDR radii.
+const combine=`
+uniform sampler2D soft,wide,halo;
+uniform vec2 invSize;
+varying vec2 coord;
+vec3 taps(sampler2D tex,vec2 r){
+  vec2 p=r*vec2(1.,-1.);
+  return (texture2D(tex,coord+r).rgb+texture2D(tex,coord-r).rgb+
+    texture2D(tex,coord+p).rgb+texture2D(tex,coord-p).rgb)*.25;
+}
+void main(){
+  vec3 c=.055*taps(soft,3.1*invSize)+.046*taps(wide,10.*invSize)+.042*taps(halo,24.*invSize);
+  gl_FragColor=vec4(c,1.);
+}`
 const final=`
-uniform sampler2D radiance,viewDepth,soft,wide,halo;
+uniform sampler2D radiance,viewDepth,soft,glare,plasma;
+uniform bool hot;
 uniform vec2 invSize,zPlanes;
 uniform vec3 sunScreen;
 uniform vec4 trail;
 uniform vec2 thermal;
+uniform vec2 split;
+uniform vec4 displayPort,lensPlane,lensShape;
 uniform float detail,isSpace,aperture;
 varying vec2 coord;
 float axial(vec2 pos){
@@ -76,16 +96,51 @@ void main(){
   vec2 x=vec2(invSize.x,0.),y=vec2(0.,invSize.y);
   // Local contrast preserves rivets and terrain edges without sharpening a
   // silhouette through the sky. Keep the response bounded on specular pixels.
-  if(detail>.1){
+  // Composite the instrument glass here. Avoid an expensive read-back of
+  // the onscreen drawable and an extra resolve over the bottom of the HUD.
+  bool inBand=coord.y<displayPort.z;
+  float pane=0.,skirt=0.,low=0.,rim=0.,line=0.,sheen=0.,frost=0.;
+  if(inBand){
+    vec2 p=coord*displayPort.xy-lensPlane.xy;
+    float w=lensPlane.z,h=lensPlane.w,side=min(p.x,w-p.x);
+    float atHeight=p.y-lensShape.z;
+    float slope=(side-lensShape.x)*.86;
+    float delta=max(0.,31.-abs(slope));
+    float dist=h-(max(slope,0.)+delta*delta/124.)*(1.-lensShape.y)-atHeight;
+    float cover=smoothstep(-.9,1.,dist);
+    rim=exp(-abs(dist)*.62);
+    skirt=1.-smoothstep(-30.,h+21.,atHeight);
+    low=1.-smoothstep(-10.,h*.80,atHeight);
+    pane=cover*(1.-lensShape.y*.43);
+    frost=max(pane*.96,skirt*.91);
+    line=1.-smoothstep(h-10.,h+24.,atHeight);
+    sheen=.039*pow(clamp(atHeight/h,0.,1.),3.)+.082*exp(-abs(side-lensShape.x*.73+atHeight*.78)*.014);
+    vec2 ref=vec2(sign(w*.5-p.x)*1.3,-1.75)*cover*(.83+1.8*rim)/displayPort.xy;
+    vec2 k=(.85+3.55*frost)/displayPort.xy;
+    vec2 a=at+ref,diag=k*vec2(1.,-1.);
+    vec3 blurred=.25*(texture2D(radiance,a+k).rgb+texture2D(radiance,a-k).rgb+
+      texture2D(radiance,a+diag).rgb+texture2D(radiance,a-diag).rgb);
+    scene=mix(scene,blurred,.83*frost);
+  }
+  if(detail>.1&&frost<.41){
     vec3 avg=(texture2D(radiance,at+x).rgb+texture2D(radiance,at-x).rgb+
       texture2D(radiance,at+y).rgb+texture2D(radiance,at-y).rgb)*.25;
     scene+=clamp((scene-avg)*.36,-scene*.16,scene*.16);
     if(z<1750.)scene=contact(scene,z);
   }
-  vec3 glint=glow(soft,3.1*invSize);
-  vec3 haze=glow(wide,10.*invSize);
-  vec3 veil=glow(halo,24.*invSize);
-  vec3 bloom=(.055*glint+.046*haze+.042*veil);
+  if(hot){
+    vec4 gas=texture2D(plasma,coord);
+    vec3 scatter=glow(plasma,invSize*5.7);
+    scene=scene*(1.-gas.a)+gas.rgb+scatter*.117;
+  }
+  vec3 bloom=texture2D(glare,coord).rgb;
+  // A single HDR target carries both cameras. Meter the aft camera for
+  // sunlit tiles, and taper scattered light at the edge between sensors.
+  if(split.x+split.y>0.){
+    float panel=dot(coord,split);
+    bloom*=smoothstep(.001,.026,abs(panel-.5));
+    if((split.y>0.?1.-panel:panel)>.5)scene*=.62;
+  }
   // Low-angle crepuscular scattering follows the projected light and actual
   // obscurers. Bright pixels behind a foreground object are attenuated.
   vec2 sun=sunScreen.xy-coord;
@@ -112,8 +167,35 @@ void main(){
   vec3 film=gl_FragColor.rgb;
   film+=.126*film*(1.-film)*(2.*film-1.);
   float noise=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
-  gl_FragColor.rgb=clamp(film+(noise-.5)*.0037,0.,1.);
+  if(inBand){
+    float lum=dot(film,vec3(.2126,.7152,.0722));
+    float veil=line*smoothstep(.12,.88,lum);
+    float coat=(.338+.205*lum)*pane+(.41-.33*pane)*veil;
+    film=mix(vec3(lum),film,1.+pane*.17);
+    film=mix(film,vec3(.035,.085,.153),coat);
+    film=mix(film,vec3(.006,.023,.047),skirt*(.38+.205*lum)+.103*low);
+    film+=vec3(.49,.74,1.)*pane*sheen+vec3(.69,.84,1.)*rim*(.168-lensShape.y*.114);
+  }
+  gl_FragColor.rgb=clamp(film+(noise-.5)*(.0037+.0053*frost),0.,1.);
 }`
+
+// Three's setViewport/setScissor also update the default drawable while a
+// render target is bound. Leaving the supersampled size there would crop the
+// entire resolve (including later single-camera shots) to the lower left.
+export function feedPass(T,renderer){
+  const viewport=new T.Vector4(),scissor=new T.Vector4()
+  return (draw,x,y)=>{
+    renderer.getViewport(viewport)
+    renderer.getScissor(scissor)
+    const enabled=renderer.getScissorTest()
+    try{draw(x,y)}
+    finally{
+      renderer.setViewport(viewport)
+      renderer.setScissor(scissor)
+      renderer.setScissorTest(enabled)
+    }
+  }
+}
 
 export function makeCinema(T,renderer,visuals){
   const gl=renderer.getContext()
@@ -122,6 +204,9 @@ export function makeCinema(T,renderer,visuals){
   if(!hdr){info.spaceuCamera='direct';return null}
   const opts={type:T.HalfFloatType,depthBuffer:false,stencilBuffer:false,generateMipmaps:false}
   const soft=new T.WebGLRenderTarget(1,1,opts),wide=new T.WebGLRenderTarget(1,1,opts),halo=new T.WebGLRenderTarget(1,1,opts)
+  const glare=new T.WebGLRenderTarget(1,1,opts)
+  const volume=makePlasma(T,renderer,vertex,opts)
+  const renderFeeds=feedPass(T,renderer)
   const camera=new T.OrthographicCamera(-1,1,1,-1,0,1)
   const screen=new T.Scene(),size=new T.Vector2(),solar=new T.Vector3()
   const filter=(fragmentShader,values,toneMapped)=>new T.ShaderMaterial({
@@ -129,8 +214,10 @@ export function makeCinema(T,renderer,visuals){
     uniforms:Object.fromEntries(Object.entries(values).map(([key,value])=>[key,{value}]))
   })
   const down=filter(reduce,{source:null,threshold:false,footprint:new T.Vector2()},false)
-  const output=filter(final,{radiance:null,viewDepth:null,soft:soft.texture,wide:wide.texture,halo:halo.texture,
-    trail:new T.Vector4(),thermal:new T.Vector2(),invSize:new T.Vector2(),zPlanes:new T.Vector2(),
+  const lens=filter(combine,{soft:soft.texture,wide:wide.texture,halo:halo.texture,invSize:new T.Vector2()},false)
+  const output=filter(final,{radiance:null,viewDepth:null,hot:false,plasma:null,soft:soft.texture,glare:glare.texture,
+    displayPort:new T.Vector4(),lensPlane:new T.Vector4(),lensShape:new T.Vector4(),
+    trail:new T.Vector4(),thermal:new T.Vector2(),split:new T.Vector2(),invSize:new T.Vector2(),zPlanes:new T.Vector2(),
     sunScreen:new T.Vector3(),detail:1,isSpace:0,aperture:1},true)
   const quad=new T.Mesh(new T.PlaneGeometry(2,2),down)
   quad.frustumCulled=false;screen.add(quad)
@@ -138,7 +225,8 @@ export function makeCinema(T,renderer,visuals){
   const multisample=gl.getInternalformatParameter(gl.RENDERBUFFER,gl.RGBA16F,gl.SAMPLES)
   const samples=Array.from(multisample||[]).filter(n=>n>1&&n<=4).sort()[0]||0
   function prepare(w,h,level){
-    const aa=level===2&&w*h<=7000000?samples:0
+    // Do not inadvertently enable MSAA as adaptive resolution backs off.
+    const aa=level===2&&w*h<=7000000*visuals.scale*visuals.scale?samples:0
     if(!target||target.samples!==aa){
       target?.dispose()
       target=new T.WebGLRenderTarget(w,h,{...opts,depthBuffer:true,depthTexture:new T.DepthTexture(w,h),samples:aa})
@@ -164,17 +252,40 @@ export function makeCinema(T,renderer,visuals){
     down.uniforms.footprint.value.set(factor*.27/from.width,factor*.27/from.height)
     renderer.setRenderTarget(to);renderer.render(screen,camera)
   }
-  return (scene,cam,sun,remote)=>{
+  return (scene,cam,sun,remote,feeds,portrait=false)=>{
     const level=visuals.profile==='low'?0:visuals.profile==='high'?2:1
-    const {x:w,y:h}=renderer.getDrawingBufferSize(size)
-    if(disabled||!prepare(w,h,level)){renderer.render(scene,cam);return}
+    const {x:outW,y:outH}=renderer.getDrawingBufferSize(size)
+    const w=visuals.sceneWidth||outW,h=visuals.sceneHeight||outH
+    if(disabled||!prepare(w,h,level)){
+      visuals.sceneWidth=outW;visuals.sceneHeight=outH
+      if(feeds)feeds();else renderer.render(scene,cam)
+      return
+    }
     try{
-      renderer.render(scene,cam)
+      if(feeds)renderFeeds(feeds,w/outW,h/outH)
+      else renderer.render(scene,cam)
       quad.material=down
       shrink(target,soft,4);shrink(soft,wide,3);shrink(wide,halo,3)
+      glare.setSize(soft.width,soft.height)
+      lens.uniforms.invSize.value.set(1/w,1/h)
+      quad.material=lens
+      renderer.setRenderTarget(glare)
+      renderer.render(screen,camera)
       const u=output.uniforms
+      u.hot.value=visuals.plasma?.emission>.009
+      u.plasma.value=u.hot.value?volume(target,cam,visuals.plasma,level):null
       u.radiance.value=target.texture;u.viewDepth.value=target.depthTexture
-      u.invSize.value.set(1/w,1/h);u.zPlanes.value.set(cam.near,cam.far)
+      u.invSize.value.set(1/w,1/h);u.zPlanes.value.set(feeds?.18:cam.near,cam.far)
+      u.split.value.set(feeds&&!portrait?1:0,feeds&&portrait?1:0)
+      const band=visuals.lens
+      if(band){
+        const {w,h,g}=band
+        const top=Math.min(h,(g.bottom+g.controls+g.depth+26)*g.q)
+        u.displayPort.value.set(w/g.q,h/g.q,top/h,1)
+        u.lensPlane.value.set(g.left,g.bottom,g.W,g.depth)
+        u.lensShape.value.set(g.edge,g.slim?1:0,g.controls,0)
+        band.composited=true
+      }else u.displayPort.value.z=0
       u.detail.value=level*.5;u.isSpace.value=remote?1:0;u.aperture.value=remote?1.04:.92
       const wake=visuals.wake
       u.thermal.value.set(wake?.radius||0,wake?.time||0)

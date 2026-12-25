@@ -136,7 +136,8 @@ export function makeFX(scene,rocket,upperStage){
  }
  // Two instanced draws at hot staging, one during any single-stage burn.
  const lower=bank(booster,false),upper=bank(upperStage,true)
-/*@desktop*/ const launch=globalThis.spaceuVisuals?.makeLaunchPlume?.(scene,booster,lower.jet.geometry,field)
+/*@desktop*/ const launch=globalThis.spaceuVisuals?.makeLaunchPlume?.(scene,booster,lower.jet.geometry,field,upperStage)
+ const nozzles=launch&&globalThis.spaceuVisuals.makeFlightPlumes(booster,lower,upper,launch.curls)
 /*@end*/ function burn({jet,glow},count,power,reach,time,vacuum){
    jet.visible=glow.visible=count>0&&power>0
    jet.geometry.instanceCount=count
@@ -168,7 +169,7 @@ export function makeFX(scene,rocket,upperStage){
    const vacuum=stage===2||stage===3||stage===5
    const shipFlip=stage===8&&s.flip
    const flow=(shipFlip&&!s.lit||stage===3&&!s.lit)&&!s.done?clip(Math.abs(s.omega||0)*2.51):0
-   gas.uniforms.phase.value=time;gas.uniforms.flow.value=flow
+   gas.uniforms.phase.value=time;gas.uniforms.flow.value=flow/*@desktop*/*(nozzles?.49:1)/*@end*/
    for(let i=0;i<2;i++){
       const m=rcs[i]
       m.visible=flow>.082
@@ -180,7 +181,7 @@ export function makeFX(scene,rocket,upperStage){
       }
    }
    if(stack){
-/*@desktop*/     launch?.hide()
+/*@desktop*/     launch?.hide();nozzles?.(null)
 /*@end*/     lower.jet.visible=upper.jet.visible=lower.glow.visible=upper.glow.visible=false
      flash.visible=metal.visible=false;light.intensity=0
      explosion.forEach(m=>m.s.visible=false)
@@ -219,12 +220,21 @@ export function makeFX(scene,rocket,upperStage){
        light.intensity=4900*pow*flicker
        light.color.setHex(0xffb67a)
        launch.update(s,time,boost,flicker,cam,post)
-     }else launch.hide()
+     }else if(stage===4||stage===8)launch.update(s,time,pow,flicker,cam,post)
+     else launch.hide()
+     nozzles?.(s,post,light,state,boost,ship,flicker)
+     if(stage===6){
+       // Use the engine lamp while coasting. Adding a camera-visible light
+       // here would compile a new variant of every lit material on entry.
+       light.position.set(2,49,10).applyQuaternion(upperStage.quaternion).add(upperStage.position)
+       light.color.setHex(0xff4c0a)
+       light.intensity=172*globalThis.spaceuVisuals.ionisation
+     }
    }
 /*@end*/   const base=stage===1?pow*clip((291-s.h)/212): (menu?.53:clip((62-s.h)/47))*Math.max(pow,.45*clip(1-post/4))
    for(let i=0;i<vapours.length;i++){
      const {s:b,a,phase,v}=vapours[i]
-/*@desktop*/     if(launch&&stage===1){b.visible=false;continue}
+/*@desktop*/     if(launch&&(stage===1||stage===4||stage===8)){b.visible=false;continue}
 /*@end*/     const t=(time*(.16+v*.12)+phase)%1
      let width,alpha
      if(i<31){

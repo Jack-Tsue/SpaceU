@@ -71,6 +71,7 @@ const volume=`
 uniform highp sampler3D field;
 uniform vec3 toSun;
 uniform float clockAir;/*@desktop*/${globalThis.spaceuVisuals?`
+uniform float maritime;
 #if STEPS > 42
   uniform int cloudSteps;
   uniform float cloudDetail;
@@ -95,7 +96,7 @@ float cloudShape(vec3 p){
   // Fractured maritime cumulus on the same advected density field used for
   // the reflected sky and the shadow map. Keep gaps for direct sun.
   vec4 convection=turb(p.zxy*vec3(.056,.063,.096)+vec3(.29,.43,.2));
-  base+=-.062+.17*(convection.r-.5)+.055*(convection.g-.5);
+  base+=-.134+.035*maritime+.17*(convection.r-.5)+.055*(convection.g-.5);
   base+=.014*cloudBank*(1.-smoothstep(.32,1.,y));
   `:''}/*@end*/  return base+.32*(cloudBank-1.)-.548;
 }
@@ -108,24 +109,36 @@ float shadowAir(vec3 point){
 // Front-to-back Beer-Lambert integration. RGB stores ambient, sun, and
 // haze weighted integrals; A holds true opacity for attenuation of the disk.
 vec4 clouds(vec3 d){
-  if(d.y<.009)return vec4(0.);
+  if(d.y<.009/*@desktop*/${globalThis.spaceuVisuals?'&&(d.y>-.009||cameraPosition.y<865.)':''}/*@end*/)return vec4(0.);
   vec3 eye=cameraPosition*.001;
   eye.xz-=vec2(.012,-.0035)*clockAir;
   float nearD=max(0.,(.745-eye.y)/d.y),farD=min(39.,(2.86-eye.y)/d.y);
-  if(farD<=nearD)return vec4(0.);
+/*@desktop*/${globalThis.spaceuVisuals?`
+  if(d.y<0.){
+    nearD=max(0.,(2.79-eye.y)/d.y);
+    farD=min(33.,(.745-eye.y)/d.y);
+  }
+  `:''}/*@end*/  if(farD<=nearD)return vec4(0.);
   float ds=(farD-nearD)/float(STEPS);/*@desktop*/${globalThis.spaceuVisuals?`
   #if STEPS > 42
   int countAir=cloudSteps;
   ds=(farD-nearD)/float(countAir);
   #endif`:''}/*@end*/
-  float dist=nearD+ds*(.19+.62*interleave(gl_FragCoord.xy));
+  float dist=nearD+ds*(.19+.62*interleave(gl_FragCoord.xy));/*@desktop*/${globalThis.spaceuVisuals?`
+  // Vary the stratified offset along each ray. Sampling every ray at
+  // coherent altitudes draws horizontal bands across distant cloud edges.
+  float jitter=interleave(gl_FragCoord.xy);
+  dist=nearD;
+  `:''}/*@end*/
   vec3 accum=vec3(0.);
   float trans=1.;
   for(int i=0;i<STEPS;i++,dist+=ds){/*@desktop*/${globalThis.spaceuVisuals?`
     #if STEPS > 42
     if(i>=countAir)break;
     #endif`:''}/*@end*/
-    vec3 p=eye+d*dist;
+    vec3 p=eye+d*dist;/*@desktop*/${globalThis.spaceuVisuals?`
+    p+=d*(ds*fract(jitter+.61803399*float(i)));
+    `:''}/*@end*/
     p.y+=dist*dist*.0000785;
     float profile=cloudShape(p);
     if(profile<-.113)continue;
@@ -140,7 +153,10 @@ vec4 clouds(vec3 d){
       cut+=resolved*(.083*(curls.g-.50)+.046*(curls.r-.50));
     }
     #endif`:''}/*@end*/
-    float rho=satA((profile+.72*cut-.025)*5.1);
+    float rho=satA((profile+.72*cut-.025)*5.1);/*@desktop*/${globalThis.spaceuVisuals?`
+    // Integrate fine erosion over the pixel footprint towards the horizon.
+    rho=satA((profile+mix(.77,.31,smoothstep(.09,.36,ds))*cut-.025)*5.1);
+    `:''}/*@end*/
     if(rho<.008)continue;
     float absorbed=1.-exp(-rho*ds*10.8);
     float height=satA((p.y-.77)*.765);
@@ -152,7 +168,9 @@ vec4 clouds(vec3 d){
       light+=cloudDetail*(.29*edge*sqrt(light)+.042*height*(1.-light));
     }
     #endif`:''}/*@end*/
-    float haze=exp(-dist*.075);
+    float haze=exp(-dist*.075);/*@desktop*/${globalThis.spaceuVisuals?`
+    if(d.y<0.)haze=1.;
+    `:''}/*@end*/
     accum+=trans*absorbed*haze*vec3(height,light,1.);
     trans*=1.-absorbed;
     if(trans<.012)break;
@@ -160,6 +178,7 @@ vec4 clouds(vec3 d){
 /*@desktop*/${globalThis.spaceuVisuals?`
   accum*=vec3(1.2,1.05,1.27);
   accum.z=min(accum.z,1.-trans);
+  if(d.y<0.)return vec4(accum,1.-trans)*smoothstep(.018,.135,-d.y);
   `:''}/*@end*/  return vec4(accum,1.-trans)*smoothstep(.018,.091,d.y);
 }
 `
@@ -186,7 +205,8 @@ vec3 scatterSky(vec3 d,float mu){
     +vec3(.71,.201,.046)*side*exp(-6.9*h));
 /*@desktop*/${globalThis.spaceuVisuals?`
   // Daylight over the Gulf. Longer optical paths desaturate the horizon.
-  vec3 dome=mix(vec3(.063,.186,.397),vec3(.02,.079,.198),smoothstep(.19,.86,h));
+  vec3 dome=mix(vec3(.151,.288,.45),vec3(.059,.157,.292),smoothstep(.14,.82,h));
+  dome*=mix(vec3(1.),vec3(.74,.83,.87),maritime);
   color=mix(horizonAir,dome,1.-exp(-h*9.7));
   color+=vec3(.82,.841,.86)*(.023*phaseMie(mu,.72)+.004*phaseMie(mu,.91))*smoothstep(0.,.18,h);
   vec3 cusp=turb(vec3(d.xz*1.36+vec2(h*3.1,.2),h*4.3)).rgb;
@@ -249,13 +269,14 @@ void main(){
 `
 
 export function makeAir(scene,renderer,sunDir){
-  const horizon=/*@desktop*/globalThis.spaceuVisuals?new T.Color(.312,.382,.471):/*@end*/new T.Color(1.09,.623,.335)
+  const horizon=/*@desktop*/globalThis.spaceuVisuals?new T.Color(.421,.49,.561):/*@end*/new T.Color(1.09,.623,.335)
   const small=typeof navigator!=='undefined'&&navigator.maxTouchPoints>1
   const shared={
     field:{value:airNoise()},clockAir:{value:0},toSun:{value:sunDir.clone().normalize()}
   }
 /*@desktop*/  if(globalThis.spaceuVisuals){
     shared.cloudSteps={value:42}
+    shared.maritime={value:0}
     shared.cloudDetail={value:0}
   }
 /*@end*/  const tex=new T.WebGLRenderTarget(1,1,{depthBuffer:false,stencilBuffer:false,
@@ -275,17 +296,19 @@ export function makeAir(scene,renderer,sunDir){
   add(layer,'void main(){gl_FragColor=clouds(normalize(rayDir));}',shared,/*@desktop*/globalThis.spaceuVisuals?64:/*@end*/small?22:42,true)
   const cached={value:false},sky=add(scene,resolve,{...shared,rayBuffer:{value:tex.texture},cached,horizonAir:{value:horizon}},21)
   const res=new T.Vector2()
-  let main=null
+/*@desktop*/  const overflight=globalThis.spaceuVisuals?.makeOverflight?.(T,scene,box,vertexShader,tex.texture)
+  const temporal=globalThis.spaceuVisuals?.makeCloudHistory?.(T,renderer,volume,shared,tex)
+/*@end*/  let main=null
   sky.onBeforeRender=(r,s,camera)=>{
     cached.value=camera===main
   }
-  function update(time,camera){
+  function update(time,camera/*@desktop*/,stage/*@end*/){
     main=null;shared.clockAir.value=time
     if(camera.isPerspectiveCamera){
       camera.updateMatrixWorld()
       const m=camera.matrixWorld.elements,p=camera.projectionMatrix.elements
       const top=-m[9]+(Math.abs(m[1])+m[1]*p[8])/p[0]+(Math.abs(m[5])+m[5]*p[9])/p[5]
-      if(top<.009)return
+      if(/*@desktop*/!overflight?.(camera)&&/*@end*/top<.009)return
     }
     main=camera
     renderer.getDrawingBufferSize(res)
@@ -305,9 +328,14 @@ export function makeAir(scene,renderer,sunDir){
       tex.setSize(Math.max(1,Math.floor(res.x*ratio)),Math.max(1,Math.floor(res.y*ratio)))
     else /*@end*/tex.setSize(Math.max(1,Math.round(res.x*ratio)),Math.max(1,Math.round(res.y*ratio)))
     const old=renderer.getRenderTarget()
-    renderer.setRenderTarget(tex)
+/*@desktop*/    if(temporal){
+      const v=globalThis.spaceuVisuals
+      sky.material.uniforms.rayBuffer.value=temporal(camera,stage,time,layer,v.profile==='high'&&v.scale>.7)
+    }else{
+/*@end*/    renderer.setRenderTarget(tex)
     renderer.render(layer,camera)
-    renderer.setRenderTarget(old)
+/*@desktop*/    }
+/*@end*/    renderer.setRenderTarget(old)
   }
   // Trace sunlight through the same cloud density as the visible sky.
   // Since the field advects as a whole the ground only needs to translate
@@ -340,12 +368,37 @@ export function makeAir(scene,renderer,sunDir){
   renderer.setRenderTarget(shade)
   renderer.render(skyPlate,new T.OrthographicCamera(-1,1,1,-1,.1,2))
   renderer.setRenderTarget(previous)
-/*@desktop*/  if(globalThis.spaceuVisuals)return {update,horizon,cloudLight:shade.texture,setSun(dir){
-    shared.toSun.value.copy(dir)
-    const before=renderer.getRenderTarget()
-    try{renderer.setRenderTarget(shade);renderer.render(skyPlate,new T.OrthographicCamera(-1,1,1,-1,.1,2))}
-    finally{renderer.setRenderTarget(before)}
-  }}
+/*@desktop*/  if(globalThis.spaceuVisuals){
+    // The flight uses four fixed coastal sun positions. Prepare the water's
+    // reflected sky and the matching shadow field together, once per epoch.
+    const epochs=new Map(),dome=new T.Scene()
+    dome.add(sky.clone())
+    function setSun(dir,epoch,initial){
+      shared.toSun.value.copy(dir)
+      shared.maritime.value=dir.y>.55?1:0
+      if(!epoch)return [initial.texture,shade.texture]
+      if(!epochs.has(epoch)){
+        const shadow=shade.clone()
+        const cube=new T.WebGLCubeRenderTarget(initial.width,{type:initial.texture.type,
+          generateMipmaps:true,minFilter:T.LinearMipmapLinearFilter})
+        const before=renderer.getRenderTarget(),clock=shared.clockAir.value,wasCached=cached.value
+        try{
+          shared.clockAir.value=0
+          cached.value=false
+          renderer.setRenderTarget(shadow)
+          renderer.render(skyPlate,new T.OrthographicCamera(-1,1,1,-1,.1,2))
+          new T.CubeCamera(.4,52000,cube).update(renderer,dome)
+          epochs.set(epoch,[cube.texture,shadow.texture])
+        }finally{
+          shared.clockAir.value=clock
+          cached.value=wasCached
+          renderer.setRenderTarget(before)
+        }
+      }
+      return epochs.get(epoch)
+    }
+    return {update,overflight,horizon,cloudLight:shade.texture,setSun}
+  }
 /*@end*/  sheet.material.dispose();sheet.geometry.dispose()
   return {update,horizon,cloudLight:shade.texture}
 }

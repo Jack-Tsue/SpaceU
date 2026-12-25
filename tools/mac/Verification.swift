@@ -59,12 +59,17 @@ func fail(_ reason: String) -> Never {
         renderScale:v?.scale||0, width:scene.width, height:scene.height, host:h,
         bridge:typeof window.webkit.messageHandlers.saveImage?.postMessage==='function', images:!!spaceuProbe.images,
         isolated:typeof window.require==='undefined' && typeof window.process==='undefined',
-        visible:!document.hidden, epoch:spaceuProbe.visibilityEpoch, problem:window.spaceuIssue||'', now:performance.now()}
+        visible:!document.hidden, epoch:spaceuProbe.visibilityEpoch, problem:window.spaceuIssue||'', now:performance.now(),
+        prepareMs:v?.prepareMs||0, running:spaceuProbe.running||0, retries:spaceuProbe.retries||0,
+        campaign:spaceuProbe.campaign||null}
     })()
     """
     private let view: WKWebView
     private let change: (String) -> Void
     private let benchmark = CommandLine.arguments.contains("--benchmark")
+    private let campaign = CommandLine.arguments.contains("--campaign")
+    private var measuring = false
+    private var progress = ""
     private var capture: URL?
     private var modes = ["auto","quality","performance","auto"]
     private var stage = 0
@@ -89,6 +94,9 @@ func fail(_ reason: String) -> Never {
         super.init()
         comparison.navigationDelegate = self
         let args = CommandLine.arguments
+        guard !campaign || benchmark, !args.contains("--alternate") || campaign else {
+            fail("--alternate requires --benchmark --campaign")
+        }
         let overrides = ["quality","performance"].filter { args.contains("--" + $0) }
         guard overrides.count <= 1, overrides.isEmpty || benchmark else { fail("choose one --benchmark graphics mode") }
         modes += overrides
@@ -98,7 +106,7 @@ func fail(_ reason: String) -> Never {
             }
             capture = URL(fileURLWithPath: args[i+1])
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 90) { [weak self] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + (campaign ? 420 : 90)) { [weak self] in
             fail("timeout during " + (self?.last ?? "verification"))
         }
     }
@@ -158,7 +166,32 @@ func fail(_ reason: String) -> Never {
         report = r
         report["modes"] = profiles
         report["storageIsolated"] = storageVerified
-        if benchmark {
+        report["fullscreen"] = view.window?.styleMask.contains(.fullScreen) == true
+        if benchmark && CommandLine.arguments.contains("--fullscreen") && report["fullscreen"] as? Bool != true {
+            if measuring { fail("left full screen during benchmark") }
+            last = "waiting for full screen"
+            again()
+            return
+        }
+        if benchmark && campaign {
+            let visible = (r["visible"] as? Bool == true) ? "visible" : "hidden"
+            last = "campaign stage \(r["running"] as? Int ?? 0), \(visible), restarts \(r["retries"] as? Int ?? 0)"
+            if last != progress {
+                progress = last
+                FileHandle.standardError.write(Data((last + "\n").utf8))
+            }
+            if !measuring {
+                measuring = true
+                let alternate = CommandLine.arguments.contains("--alternate")
+                view.evaluateJavaScript("window.spaceuProbe.alternate=\(alternate);\n" + Campaign.run) { _,error in
+                    if error != nil { fail("unable to run campaign") }
+                }
+            }
+            guard let rows = r["campaign"] as? [[String: Any]], rows.count == 8 else {
+                DispatchQueue.main.asyncAfter(deadline: .now()+0.75) { [weak self] in self?.poll() }
+                return
+            }
+        } else if benchmark {
             last = "first launch / \(screen)"
             if screen != "demo" {
                 guard beginning == nil else { fail("demo ended early") }

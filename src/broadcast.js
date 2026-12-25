@@ -35,7 +35,8 @@ export function makeFeed(renderer,scene,ship,rocket){
        eye.rotateZ(.306+elapsed*.011)
        eye.fov=small?79:85
      }
-     eye.updateProjectionMatrix()
+/*@desktop*/     if(i===1&&globalThis.spaceuVisuals&&!small)globalThis.spaceuVisuals.hullCamera(eye,ship,rocket,2,eye.aspect)
+/*@end*/     eye.updateProjectionMatrix()
      // Meter the mounted camera for specular sunlight on the ceramic.
      const exposure=renderer.toneMappingExposure
      if(i===1)renderer.toneMappingExposure=.596

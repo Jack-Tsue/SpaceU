@@ -5,8 +5,16 @@ import {tune,pixelRatio,createVisuals} from './visuals.js'
 import {browserSource} from '../browser-source.mjs'
 import * as T from 'three'
 import {makeLaunchPlume} from './launch-plume.js'
-import {makeCinema} from './cinema.js'
-import {sunlight,track} from './geography.js'
+import {makeCinema,feedPass} from './cinema.js'
+import {sunlight,track,cameraEpoch} from './geography.js'
+import {prime,primeInstruments,sample} from './prepare.js'
+import {pressure,primeEffects,createMixer} from '../../src/foley.js'
+import {radiance} from './entry-heat.js'
+import {makeOverflight} from './descent.js'
+import {makeCloudHistory} from './cloud-history.js'
+import {orbitLighting} from './planet.js'
+import {hullCamera,trackingShot} from './optics.js'
+import {makeFlightPlumes,plumeState} from './engines.js'
 import {createHash} from 'node:crypto'
 function rig(){
  const dataset={},host={platform:'mac',mode:'auto',gpuTier:'high',refreshHz:120}
@@ -30,6 +38,31 @@ test('native DPI, GPU limits and display budgets are respected even on 8K',()=>{
   assert.ok(p*w<=4096.01&&p*h<=4096.01&&w*h*p*p<=q.pixels+1)
  }
  assert.equal(tune({mode:'quality'},true).profile,'low')
+})
+test('Retina resolves once to display pixels, retaining the larger HDR scene and native HUD',()=>{
+ const {api,update}=rig()
+ update({mode:'quality'})
+ const w=1728,h=1084,d=api.dpr(w,h)
+ assert.equal(api.output(w,h,d,true),2)
+ assert.deepEqual([api.sceneWidth,api.sceneHeight],[3672,2303])
+ assert.equal(api.dpr(1440,894),2.25)
+ assert.equal(api.dpr(1920,1080),2)
+ assert.equal(api.hud(w,h),2)
+ assert.equal(api.output(w,h,d,false),d)
+ assert.equal(api.output(w,h,1.72,true),1.72)
+ update({platform:'win',mode:'quality'})
+ assert.equal(api.dpr(w,h),2.25)
+ assert.equal(api.output(w,h,2.25,true),2.25)
+})
+test('quality mode tolerates isolated long frames and responds to repeated small misses',()=>{
+ const {api,update}=rig()
+ update({mode:'quality'})
+ for(let i=0;i<600;i++)api.adapt(i%90===0?.048:1/60)
+ assert.equal(api.scale,1)
+ for(let i=0;i<180;i++)api.adapt(1/54)
+ assert.ok(api.scale<1&&api.scale>.93)
+ for(let i=0;i<860;i++)api.adapt(1/60)
+ assert.equal(api.scale,1)
 })
 test('host changes adjust real textures and shadow buffers, including thermal protection',()=>{
  const {api,dataset,update,light,map,count}=rig()
@@ -95,6 +128,198 @@ test('orbital surface uses the December Earth atlas with an orthonormal geograph
  assert.ok(Math.abs(Math.atan2(y,x)*180/Math.PI+97.16)<.01)
  assert.ok(Math.abs(Math.asin(z)*180/Math.PI-26)<.01)
 })
+test('quality mode retains the high budget at 60 Hz while respecting power policy',()=>{
+ assert.equal(tune({mode:'quality',refreshHz:120}).target,60)
+ assert.equal(tune({mode:'quality',refreshHz:48}).target,48)
+ assert.equal(tune({mode:'quality',refreshHz:120,lowPower:true}).target,30)
+ const {api,update}=rig()
+ update({mode:'quality'})
+ for(let i=0;i<600;i++)api.adapt(1/60)
+ assert.equal(api.scale,1)
+ for(let i=0;i<50;i++)api.adapt(1/39)
+ assert.ok(api.scale<1)
+})
+
+test('local, regional and night imagery survives bundling with desktop-only attribution',()=>{
+ const desktop=readFileSync('build/desktop/index.html','utf8')
+ for(const [name,sha] of Object.entries({
+   laguna:'b5d7e5e81259a88d91399709b35377d29771d933d3e87be8d19bfd6de769daa5',
+   gulf:'f1def481390be70b5115a0bba7e01ed9315e20b163bb93fec6f9f6686fca53f7',
+   lights:'d87de751a264e4f8ff69c68de5dab9606daee87a6f15ae743c93200743bd7ec1'
+ })){
+   const content=readFileSync('geo/'+name+'.jpg')
+   assert.equal(createHash('sha256').update(content).digest('hex'),sha)
+   assert.ok(desktop.includes(content.toString('base64')),name)
+   assert.ok(!desktop.includes('@'+name+'.jpg@'))
+ }
+})
+
+test('deployment cuts move from eclipse to daylight, with no phase jump inside a shot',()=>{
+ const globe={material:{uniforms:{earthFrame:{value:new T.Matrix3()},solar:{value:new T.Vector3()},daylight:{},leg:{}}}}
+ const dir=new T.Vector3()
+ const lighting=seconds=>{
+   const s=sample(5,seconds)
+   const e=cameraEpoch(5,s)
+   assert.ok(Math.abs(cameraEpoch(5,s,.1)-e-.1)<1e-6)
+   const level=orbitLighting(globe,5,s,0,s.t*7.717+296,dir)
+   assert.ok(Math.abs(dir.length()-1)<1e-6)
+   assert.ok(globe.material.uniforms.solar.value.equals(dir))
+   assert.equal(globe.material.uniforms.daylight.value,level)
+   return level
+ }
+ assert.equal(lighting(19),0)
+ assert.equal(lighting(22),0)
+ assert.equal(lighting(27),1)
+})
+
+test('cumulus follows wind and camera motion, resamples exposed edges and discards discontinuous history',()=>{
+ const full=new T.WebGLRenderTarget(1001,608,{depthBuffer:false})
+ const layer=new T.Scene(),cam=new T.PerspectiveCamera(42,1.6,1,52000)
+ cam.position.set(3,200,-120);cam.lookAt(0,255,0)
+ cam.setViewOffset(1620,1024,24,-91,1620,1024)
+ const passes=[]
+ let to
+ const renderer={setRenderTarget(target){to=target},render(scene,camera){
+   assert.equal(camera,cam)
+   const m=scene.children[0]?.material,u=m?.uniforms
+   assert.notEqual(u?.historyAir?.value,to.texture)
+   passes.push([scene===layer?'full':m.name,to.width,to.height,u])
+ }}
+ const render=makeCloudHistory(T,renderer,'',{},full)
+ const at=(t,stage=8,enabled=true)=>{
+   cam.updateMatrixWorld()
+   passes.length=0
+   return render(cam,stage,t,layer,enabled)
+ }
+ const refresh=()=>{
+   assert.equal(passes.length,1)
+   assert.equal(passes[0][0],'full')
+ }
+ assert.equal(at(10),full.texture);refresh()
+ cam.position.x+=.24;cam.position.z-=.07
+ const initial=at(10.02)
+ assert.notEqual(initial,full.texture)
+ assert.deepEqual(passes.map(a=>a.slice(0,3)),[['Staggered cumulus',501,608],['Wind-relative cloud resolve',1001,608]])
+ const u=passes[1][3]
+ assert.ok(u.travel.value.length()<1e-10)
+ assert.equal(u.historyAir.value,full.texture)
+ const parity=u.parity.value
+ assert.equal(at(10.04),full.texture)
+ assert.equal(u.historyAir.value,initial)
+ assert.notEqual(u.parity.value,parity)
+ assert.ok(Math.abs(u.travel.value.x+.24)<1e-10)
+ assert.ok(Math.abs(u.travel.value.z-.07)<1e-10)
+ cam.rotateY(Math.PI/3);at(10.06);refresh()
+ cam.position.x+=30;at(10.08);refresh()
+ full.setSize(1000,614);at(10.10);refresh()
+ at(10.12,4);refresh()
+ at(2,4);refresh()
+ at(2.14,4);refresh()
+ at(2.16,4,false);refresh()
+ at(2.18,4);refresh()
+ at(2.20,7);refresh()
+ cam.position.y=1400;at(2.22,8);at(2.24,8);refresh()
+})
+
+test('cloud and thermal passes have the correct lifetime across stages',()=>{
+ const scene=new T.Scene(),camera=new T.PerspectiveCamera()
+ const update=makeOverflight(T,scene,new T.BoxGeometry(1,1,1),'',new T.Texture())
+ camera.position.y=15000
+ assert.equal(update(camera),true)
+ assert.equal(update(null),false)
+ assert.equal(scene.children[0].visible,false)
+ camera.position.y=800
+ assert.equal(update(camera),false)
+ const peak=sample(6,1),middle=sample(6,5),low=sample(6,14)
+ assert.ok(radiance(peak)>.6&&radiance(middle)<radiance(peak))
+ assert.ok(low.heat>middle.heat)
+ assert.equal(radiance(low),0)
+ assert.equal(radiance(sample(7,1)),0)
+})
+
+test('preparing effects preserves the ignition samples and starts no audio sources',()=>{
+ const mix=createMixer({
+   createGain:()=>({gain:{},connect(){}}),
+   createDynamicsCompressor:()=>({threshold:{},knee:{},ratio:{},attack:{},release:{},connect(){}}),
+   createBuffer(channels,n,sampleRate){
+     assert.equal(channels,1)
+     const track=new Float32Array(n)
+     return {getChannelData:()=>track,sampleRate}
+   }
+ })
+ assert.throws(()=>primeEffects(0,0),RangeError)
+ for(let i=0;i<11;i++)primeEffects(i,11)
+ for(const name of ['core','ignition','jet','air','shock','plasma']){
+   const {pcm,rate}=pressure(name),buffer=mix.prepare(name)
+   assert.equal(buffer.sampleRate,rate)
+   assert.deepEqual(buffer.getChannelData(0),pcm)
+   assert.equal(mix.prepare(name),buffer)
+ }
+})
+
+test('instrument warmup uses isolated flights, restores the canvas and clears it even if a paint fails',()=>{
+ const port=Object.freeze({q:1.25}),live=sample(8,3)
+ const m=Object.freeze({stage:8,s:live,level:1,screen:'home',view:1,age:7,practice:true})
+ const before=structuredClone(live),calls=[],stages=[]
+ const ctx={canvas:{},save(){calls.push('save')},scale(...xy){calls.push(xy)},
+   restore(){calls.push('restore')},clearRect(...rect){calls.push(rect)}}
+ const paint=(c,w,h,f)=>{
+   assert.equal(c,ctx)
+   assert.deepEqual([w,h],[1152,720])
+   assert.equal(f.port,port)
+   assert.notEqual(f.s,live)
+   assert.deepEqual([f.stage,f.level,f.screen,f.view,f.age,f.practice],[f.s.stage,0,'demo',0,0,false])
+   stages.push(f.stage)
+ }
+ assert.ok(primeInstruments(ctx,paint,m,port,1440,900,2)>=0)
+ assert.deepEqual(stages,[1,2,5,6])
+ assert.deepEqual(live,before)
+ assert.deepEqual(calls,['save',[2.5,2.5],'restore',[0,0,2880,1800]])
+ calls.length=0
+ assert.throws(()=>primeInstruments(ctx,()=>{throw Error('HUD')},m,port,1440,900,1),/HUD/)
+ assert.deepEqual(calls,['save',[1.25,1.25],'restore',[0,0,1440,900]])
+})
+
+test('loading prepares all stages including the interstage flash and restores its label',async()=>{
+ const shot=[],notice={textContent:'load'}
+ globalThis.document={documentElement:{lang:'en'}}
+ try{
+   await prime((s,t,menu,view)=>{
+     assert.equal(t,s.t);assert.equal(menu,false)
+     shot.push({...s,view})
+   },notice)
+   assert.equal(new Set(shot.map(s=>s.stage)).size,8)
+   assert.equal(notice.textContent,'load')
+   assert.ok(shot.some(s=>s.stage===2&&s.eventT>=0&&s.t-s.eventT<.83))
+   assert.ok(shot.some(s=>s.stage===5&&s.eventT>=0))
+   assert.ok(shot.some(s=>s.stage===6&&s.view===1&&radiance(s)>.6))
+   await assert.rejects(prime(()=>{throw Error('shader')},notice),/shader/)
+   assert.equal(notice.textContent,'load')
+ }finally{delete globalThis.document}
+})
+
+test('split feed never leaves its larger render target viewport on the Retina drawable',()=>{
+ const view=new T.Vector4(0,0,1728,1084),box=new T.Vector4(8,9,130,121)
+ let enabled=false
+ const draw=feedPass(T,{getViewport:v=>v.copy(view),getScissor:v=>v.copy(box),
+   setViewport:v=>view.copy(v),setScissor:v=>box.copy(v),
+   getScissorTest:()=>enabled,setScissorTest:value=>{enabled=value}})
+ const feed=(x,y)=>{
+   view.set(0,0,1728*x,1084*y)
+   box.set(915,0,920,1152)
+   enabled=true
+   assert.equal(view.z,1836)
+ }
+ const check=()=>{
+   assert.deepEqual(view.toArray(),[0,0,1728,1084])
+   assert.deepEqual(box.toArray(),[8,9,130,121])
+   assert.equal(enabled,false)
+ }
+ draw(feed,3672/3456,2303/2168);check()
+ assert.throws(()=>draw((x,y)=>{feed(x,y);throw Error('feed')},3672/3456,2303/2168),/feed/)
+ check()
+})
+
 test('camera falls back when floating point framebuffers are unavailable',()=>{
  const dataset={}
  globalThis.document={documentElement:{dataset}}
@@ -127,13 +352,87 @@ test('nozzle wake follows the booster, resets after launch and limits steam inst
    assert.equal(dust.visible,false)
  }finally{delete globalThis.spaceuVisuals}
 })
+test('mounted optics preserve camera basis and keep polar limits finite',()=>{
+  const ship=new T.Group(),rocket=new T.Group(),cam=new T.PerspectiveCamera()
+  ship.rotation.y=-Math.PI/2;ship.position.y=5.5;rocket.rotation.z=.8
+  for(const stage of [2,6,7])for(const aspect of [.78,1.6]){
+    const aim=new T.Vector3(),pos=new T.Vector3()
+    const angle=hullCamera(cam,ship,rocket,stage,aspect,aim,pos)
+    assert.ok(Number.isFinite(angle)&&pos.distanceTo(aim)>10)
+    assert.ok(Math.abs(cam.up.length()-1)<1e-6)
+    assert.ok(cam.near>0&&cam.near<.3)
+    hullCamera(cam,ship,rocket,stage,aspect)
+    assert.ok(cam.position.equals(pos))
+    assert.ok(Math.abs(cam.quaternion.length()-1)<1e-6)
+  }
+  for(let n=1;n<=8;n++)for(const elapsed of [0,5,9.5,14.4,20]){
+    const state=sample(n,elapsed),snap=JSON.stringify(state)
+    const aim=new T.Vector3(0,state.h+80,0),pos=new T.Vector3()
+    const roll=trackingShot(state,0,0,cam,aim,pos,.1,1.61)
+    assert.ok([roll,cam.fov,...pos.toArray()].every(Number.isFinite))
+    assert.equal(JSON.stringify(state),snap)
+    assert.equal(trackingShot(state,0,2,cam,aim,pos,.33,.9),.33)
+  }
+})
+
+test('plumes share nozzle centres, distinguish pressure, and shut down without ghost thrust',()=>{
+  const scene=new T.Scene(),booster=new T.Group(),ship=new T.Group()
+  scene.add(booster,ship)
+  const bank=(size,parent)=>{
+    const original=new T.InstancedBufferGeometry()
+    original.setAttribute('outlet',new T.InstancedBufferAttribute(new Float32Array(size*4),4))
+    const jet=new T.Mesh(original,new T.ShaderMaterial({uniforms:{time:{value:0},strength:{value:1},reach:{value:0}}}))
+    parent.add(jet)
+    return {jet,original,glow:new T.Sprite()}
+  }
+  const lower=bank(33,booster),upper=bank(6,ship)
+  const light=new T.PointLight(),v=globalThis.spaceuVisuals={scale:1,profile:'high'}
+  try{
+    const launch=makeLaunchPlume(scene,booster,lower.original,new Float32Array(65536).fill(.39),ship)
+    const nozzle=makeFlightPlumes(booster,lower,upper,launch.curls)
+    const cam=new T.PerspectiveCamera(34,1.6,.2,4000)
+    cam.position.z=149;cam.updateMatrixWorld()
+    const head=sample(1,5),separation=sample(2,14),land=sample(4,8),stop=sample(8,20)
+    launch.update(head,head.t,.8,1,cam,0)
+    nozzle(head,0,light,{booster:33,ship:0},1,0,1)
+    assert.equal(lower.original.instanceCount,33)
+    assert.equal(booster.getObjectByName('Cryogenic condensation').visible,true)
+    launch.hide()
+    assert.equal(booster.getObjectByName('Cryogenic condensation').visible,false)
+    nozzle(separation,0,light,{booster:3,ship:6},.64,1,1)
+    assert.equal(booster.getObjectByName('Interstage lateral exhaust').visible,true)
+    assert.equal(upper.jet.geometry.instanceCount,6)
+    assert.equal(lower.jet.geometry.instanceCount,3)
+    assert.ok(plumeState(separation,6,true,1).rarefied>.99)
+    const returning=new T.InstancedBufferAttribute(new Float32Array(12*4),4)
+    lower.original.setAttribute('outlet',returning)
+    launch.update(land,land.t,.7,1,cam,0)
+    nozzle(land,0,light,{booster:5,ship:0},1,0,1)
+    assert.equal(booster.getObjectByName('Interstage lateral exhaust').visible,false)
+    assert.equal(lower.jet.geometry.attributes.outlet,returning)
+    assert.equal(lower.jet.geometry.instanceCount,5)
+    assert.equal(lower.jet.material.uniforms.rarefied.value,0)
+    assert.ok(v.wake.radius>0)
+    upper.jet.visible=false
+    nozzle(stop,.04,light,{booster:0,ship:0},0,0,1)
+    assert.equal(upper.jet.geometry.instanceCount,1)
+    assert.equal(upper.jet.material.uniforms.shutdown.value,1)
+    upper.jet.visible=false
+    nozzle(stop,.6,light,{booster:0,ship:0},0,0,1)
+    assert.equal(upper.jet.geometry.instanceCount,0)
+    assert.equal(upper.jet.material.uniforms.shutdown.value,0)
+    nozzle(null)
+  }finally{delete globalThis.spaceuVisuals}
+})
+
 test('browser compilation excludes only labeled desktop sections and rejects invalid nesting',()=>{
  assert.equal(browserSource('foo/*@desktop*/ - i/*@end*/+bar'),'foo+bar')
  for(const bad of ['/*@end*/','/*@desktop*/','/*@desktop*//*@desktop*//*@end*/'])assert.throws(()=>browserSource(bad))
 })
 test('desktop has dedicated renderer and shader paths, neither web target contains these hooks',()=>{
  const html=f=>readFileSync(f,'utf8'),desktop=html('build/desktop/index.html')
- for(const label of ['spaceuDesktop','cloudSteps','surfaceDetail','capillary','spaceu-host','spaceuCamera','steelCourses','sunScreen','earthAlbedo','groundHeat','Deluge steam and ejecta']){
+ for(const label of ['spaceuDesktop','cloudSteps','surfaceDetail','capillary','spaceu-host','spaceuCamera','steelCourses','sunScreen','earthAlbedo','groundHeat','Deluge steam and ejecta',
+   'Cryogenic condensation','Interstage lateral exhaust','Gulf cumulus from above','nightAtlas','Contains modified Copernicus Sentinel data (2026)']){
    assert.ok(desktop.includes(label),label)
    for(const path of ['dist/index.html','build/taptap/scene.js','build/taptap/spaceu.js'])assert.ok(!html(path).includes(label),path+' · '+label)
  }

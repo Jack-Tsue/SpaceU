@@ -48,7 +48,7 @@ try{
   run('plutil','-convert','xml1',plist)
   fs.writeFileSync(path.join(assets,'index.html'),html)
   run('xcrun','--sdk','macosx','swiftc','-swift-version','5','-parse-as-library','-O',
-    '-target','arm64-apple-macosx14.0','-module-name','SpaceU','Shell.swift','Verification.swift','-o',binary)
+    '-target','arm64-apple-macosx14.0','-module-name','SpaceU','Shell.swift','Verification.swift','Campaign.swift','-o',binary)
   assert.equal(execFileSync('/usr/bin/lipo',['-archs',binary],{encoding:'utf8'}).trim(),'arm64')
   run('codesign','--force','--sign','-','--options','runtime','--timestamp=none',app)
   run('codesign','--verify','--strict','--verbose=2',app)

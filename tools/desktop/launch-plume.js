@@ -112,6 +112,47 @@ const plume=`
     gl_FragColor=vec4(color,thrust*alpha);
   }`
 
+// Vent flow hugs the cold tank wall before shearing away. The envelope
+// follows the stack through pitch; vapour travels down it in local metres.
+const chillVertex=`
+  attribute vec4 vent;
+  uniform float clock,speed;
+  varying vec3 stream;
+  void main(){
+    float side=uv.x*2.-1.;
+    float t=1.-uv.y;
+    float flow=clock*(1.9+speed*.6)+vent.x*21.;
+    float separation=pow(t,1.61);
+    float r=4.56+separation*(1.1+.72*vent.w+.47*sin(flow-13.*t));
+    float spread=.097+.36*t+.07*vent.w;
+    float a=vent.x+side*spread+.087*t*sin(7.*t-flow);
+    vec3 p=vec3(sin(a)*r,vent.y-t*vent.z,cos(a)*r);
+    p.x+=separation*(1.05+.52*sin(flow-6.*t));
+    stream=vec3(side,t,vent.w);
+    gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);
+  }`
+
+const chillFragment=`
+  uniform sampler2D curls;
+  uniform float clock,speed,humidity;
+  varying vec3 stream;
+  void main(){
+    float x=stream.x,t=stream.y,id=stream.z;
+    float drift=clock*(.21+.08*id+.292*speed);
+    vec2 st=vec2(id*4.3+x*.24,t*.97-drift);
+    vec4 a=texture2D(curls,st);
+    vec4 b=texture2D(curls,st*2.69+.192*a.gb-vec2(.016*clock,drift*.32));
+    vec4 c=texture2D(curls,st*7.1+.32*b.ar);
+    float noise=(a.r-.5)+.49*(b.r-.5)+.26*(c.r-.5);
+    float y=t+.41*noise;
+    float edge=abs(x+.44*noise);
+    float skin=1.-smoothstep(.09,.97,edge);
+    float falloff=smoothstep(.0,.063,t)*(1.-smoothstep(.26,1.,t));
+    float alpha=humidity*skin*falloff*smoothstep(-.42,.13,noise-.33*t);
+    float lit=.92+.66*noise-.21*abs(x)+.26*b.a;
+    gl_FragColor=vec4(vec3(1.04,1.129,1.25)*lit,.883*alpha);
+  }`
+
 const steamVertex=`
   attribute vec4 particle;
   attribute vec4 life;
@@ -127,7 +168,7 @@ const steamVertex=`
 
 const steamFragment=`
   uniform sampler2D curls;
-  uniform float clock,groundHeat;
+  uniform float clock,groundHeat,landing;
   uniform vec3 viewSun;
   varying vec2 uvp;
   varying vec4 state;
@@ -158,15 +199,17 @@ const steamFragment=`
     float rim=1.-smoothstep(.05,.32,thickness);
     float light=clamp(.16+.59*sun+.21*p.y+.52*cloud+.24*rim-.46*shadow,0.,1.);
     vec3 shade=mix(vec3(.105,.137,.185),vec3(1.26,1.23,1.16),light*light);
+    shade=mix(shade,mix(vec3(.29,.35,.433),vec3(1.3,1.31,1.34),light),landing);
     float heat=groundHeat*exp(-5.3*age)*(.47+.96*state.w)*(1.1-.35*p.y+.53*cloud);
     shade+=vec3(2.21,.66,.13)*heat;
     gl_FragColor=vec4(shade,alpha*state.z);
   }`
 
-export function makeLaunchPlume(scene,booster,geometry,seed){
+export function makeLaunchPlume(scene,booster,geometry,seed,ship){
   const uniforms={
     curls:{value:turbulence(seed)},clock:{value:0},thrust:{value:0},
-    reach:{value:0},groundHeat:{value:0},viewSun:{value:new T.Vector3(-.6,.5,.6)}
+    humidity:{value:0},speed:{value:0},
+    reach:{value:0},landing:{value:0},groundHeat:{value:0},viewSun:{value:new T.Vector3(-.6,.5,.6)}
   }
   function layer(parent,name,geo,vertexShader,fragmentShader,order,add=false){
     const mat=new T.ShaderMaterial({
@@ -182,6 +225,15 @@ export function makeLaunchPlume(scene,booster,geometry,seed){
   }
   const jet=layer(booster,'Raptor supersonic cores',geometry,ribbon,fuel,6,true)
   const veil=layer(booster,'Mixed exhaust shear layer',new T.PlaneGeometry(1,1,1,8),ribbon,plume,5)
+  const wrap=new T.InstancedBufferGeometry().copy(new T.PlaneGeometry(1,1,7,18))
+  const vents=[
+    .88,2.34,64,.23, 2.59,-.42,55,.84, 3.99,2.16,73,.57, 5.81,-1.6,42,.42,
+    1.32,-21.29,39,.96, 3.18,-27.5,43,.43, 5.3,-31.2,44,.26, .13,-4.4,76,.64,
+    2.14,-7.93,21,.35, 4.18,-23.5,55,.15, 5.87,-29.63,61,.78
+  ]
+  wrap.setAttribute('vent',new T.InstancedBufferAttribute(new Float32Array(vents),4))
+  wrap.instanceCount=vents.length/4
+  const chill=layer(booster,'Cryogenic condensation',wrap,chillVertex,chillFragment,5)
   const cap=72
   const geo=new T.InstancedBufferGeometry().copy(new T.PlaneGeometry(1,1))
   for(const name of ['particle','life']){
@@ -198,34 +250,43 @@ export function makeLaunchPlume(scene,booster,geometry,seed){
   // nozzle bank, including the booster tilt and tracking camera.
   const wake={from:new T.Vector3(),to:new T.Vector3(),radius:0,time:0}
   globalThis.spaceuVisuals.wake=wake
-  function hide(){jet.visible=veil.visible=dust.visible=false;wake.radius=0}
+  function hide(){jet.visible=veil.visible=dust.visible=chill.visible=false;wake.radius=0}
   hide()
   function update(s,time,power,flicker,cam,post){
-    jet.visible=veil.visible=power>0
+    const landing=s.stage===4||s.stage===8,upper=s.stage===8
+    const origin=upper?ship:booster
+    const end=upper?0:-66
+    jet.visible=veil.visible=!landing&&power>0
+    uniforms.landing.value=landing?1:0
+    chill.visible=s.stage===1&&s.h<1380
+    uniforms.humidity.value=1-Math.min(1,Math.max(0,(s.h-180)/1200))
+    uniforms.speed.value=Math.min(1,(s.v||0)*.011)
     uniforms.clock.value=time
     uniforms.thrust.value=power
     uniforms.reach.value=(32+power*79)*(.59+.41*flicker)
     wake.radius=0
-    if(jet.visible){
-      booster.updateWorldMatrix(true,false)
-      wake.from.set(0,-66,0).applyMatrix4(booster.matrixWorld).applyMatrix4(cam.matrixWorldInverse)
-      wake.to.set(0,-66-uniforms.reach.value,0).applyMatrix4(booster.matrixWorld).applyMatrix4(cam.matrixWorldInverse)
+    if(power>0){
+      origin.updateWorldMatrix(true,false)
+      const reach=landing?45*power:uniforms.reach.value
+      wake.from.set(0,end,0).applyMatrix4(origin.matrixWorld).applyMatrix4(cam.matrixWorldInverse)
+      wake.to.set(0,end-reach,0).applyMatrix4(origin.matrixWorld).applyMatrix4(cam.matrixWorldInverse)
       if(wake.from.z<-1&&wake.to.z<-1){
-        wake.radius=-3.8*cam.projectionMatrix.elements[5]/wake.from.z
+        wake.radius=-(landing?1.24:3.8)*cam.projectionMatrix.elements[5]/wake.from.z
         wake.from.applyMatrix4(cam.projectionMatrix)
         wake.to.applyMatrix4(cam.projectionMatrix)
         wake.time=time
       }
     }
     const elapsed=s.t-s.wait+post
-    dust.visible=s.lit&&elapsed>0&&s.h<490&&post<4
+    const ceiling=landing?(upper?42:89):490
+    dust.visible=s.lit&&elapsed>0&&s.h<ceiling&&post<4
     if(!dust.visible)return
     const solar=globalThis.spaceuVisuals.sunDir
     if(solar)uniforms.viewSun.value.copy(solar).transformDirection(cam.matrixWorldInverse)
-    uniforms.groundHeat.value=power*Math.max(0,1-s.h/133)
+    uniforms.groundHeat.value=landing?.035*power:power*Math.max(0,1-s.h/133)
     const {profile,scale}=globalThis.spaceuVisuals
     const count=profile==='low'||scale<.7?32:profile==='high'?cap:52
-    const fade=Math.min(1,(490-s.h)/240,1-post/4)
+    const fade=Math.min(1,(ceiling-s.h)/(ceiling*.58),1-post/4)*(landing?(upper?.042:.68):1)
     const eye=cam.position
     active.length=0
     for(let i=0;i<count;i++){
@@ -239,6 +300,15 @@ export function makeLaunchPlume(scene,booster,geometry,seed){
       b.z=radius*b.dz
       b.size=(23+age*117)*(.79+.44*b.id)
       b.y=6+age*(23+35*b.id)+age*age*28
+      if(landing){
+        // Radial wall jet at the pad. The ship stops much higher, so very
+        // little of its already attenuated exhaust reaches the apron.
+        const a=i*2.39996323, r=speed*(7+91*age)
+        b.x=(s.x||0)+Math.cos(a)*r+age*age*27
+        b.z=(s.z||0)+Math.sin(a)*r
+        b.size=(14+age*46)*(.8+.47*b.id)
+        b.y=3+age*(7+7*b.gust)
+      }
       b.depth=(b.x-eye.x)**2+(b.y-eye.y)**2+(b.z-eye.z)**2
       b.age=age
       b.alpha=fade*Math.min(1,age*20,(1-age)*5.2)
@@ -254,5 +324,5 @@ export function makeLaunchPlume(scene,booster,geometry,seed){
     }
     particle.needsUpdate=life.needsUpdate=true
   }
-  return {hide,update}
+  return {hide,update,curls:uniforms.curls.value}
 }

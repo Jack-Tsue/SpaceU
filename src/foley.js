@@ -79,7 +79,17 @@ export function pressure(name){
  return {rate,pcm:pcm.subarray(0,n),loop:!!fade}
 }
 
-// The same mixer can be used in a live AudioContext or scheduled offline.
+/*@desktop*/// Synthesize the existing effects between loading passes. WebKit may not
+// schedule idle callbacks before ignition. No audio context is opened here.
+const prepared=new Map(),effects=Object.keys(seconds)
+export function primeEffects(index,parts){
+ if(!Number.isInteger(parts)||!Number.isInteger(index)||index<0||index>=parts)throw RangeError('Invalid preparation pass')
+ for(let i=index;i<effects.length;i+=parts){
+   const name=effects[i]
+   if(!prepared.has(name))prepared.set(name,pressure(name))
+ }
+}
+/*@end*/// The same mixer can be used in a live AudioContext or scheduled offline.
 export function createMixer(ctx){
  const bank=new Map(),loops=new Map(),voices=new Set(),master=ctx.createGain()
  const limit=ctx.createDynamicsCompressor()
@@ -89,7 +99,8 @@ export function createMixer(ctx){
  master.connect(limit);limit.connect(ctx.destination)
  function prepare(name){
    if(!bank.has(name)){
-     const {pcm,rate}=pressure(name),buf=ctx.createBuffer(1,pcm.length,rate)
+     const {pcm,rate}=/*@desktop*/prepared.get(name)??/*@end*/pressure(name),buf=ctx.createBuffer(1,pcm.length,rate)/*@desktop*/
+     prepared.delete(name)/*@end*/
      buf.getChannelData(0).set(pcm);bank.set(name,buf)
    }
    return bank.get(name)

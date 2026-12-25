@@ -105,7 +105,8 @@ function grid(axis,water,zAxis,depths,region/*@desktop*/,sun/*@end*/){
 const airCode=`
  uniform vec3 sunlight,horizon,localEye;
  uniform sampler2D grain,cloudLight;/*@desktop*/${globalThis.spaceuVisuals?`
- uniform float surfaceDetail;`:''}/*@end*/
+ uniform float surfaceDetail;
+ uniform sampler2D laguna;`:''}/*@end*/
  varying vec3 field,pointW;
  vec3 rough(vec2 p){return texture2D(grain,p/256.).rgb-.5;}
  // Large soft pools of shadow from the broken coastal cloud deck.
@@ -124,7 +125,28 @@ const airCode=`
    // Keep the local dunes in clear air. Forward scatter builds mainly over
    // the far shore where the line of sight traverses the marine haze.
    float path=smoothstep(750.,10000.,distanceToCamera);
-   depth=distanceToCamera*(.000069+.000092*path+.000021*solar);
+   float above=smoothstep(810.,6900.,localEye.y);
+   depth=distanceToCamera*(.000095+.000057*path+.000058*solar)*(1.-.786*above);
+   // USGS pad frame to Sentinel-2 tile 14RPP, UTM zone 14N. Use the same
+   // projection on land and sea where the 1 m survey ends. The pass,
+   // barrier islands and Rio Grande continue beyond the original DEM.
+   vec2 site=localEye.xz+dir.xz*distanceToCamera;
+   vec2 utm=mat2(.9969595,-.0779209,.0779209,.9969595)*site;
+   vec2 geo=(utm+vec2(20341.,20397.))/40960.;
+   geo.y=1.-geo.y;
+   float border=max(abs(geo.x-.5),abs(geo.y-.5));
+   float outside=max(abs(utm.x)/3700.,abs(utm.y)/2910.);
+   float plate=smoothstep(.58,1.12,outside)*(1.-smoothstep(.44,.50,border));
+   vec2 east=dFdx(geo),south=dFdy(geo);
+   if(plate>.001){
+     vec3 tile=textureGrad(laguna,geo,east,south).rgb;
+     float wet=smoothstep(.009,.034,tile.g-tile.r)*smoothstep(-.04,.005,tile.b-tile.r);
+     vec3 land=mix(tile,vec3(dot(tile,vec3(.2126,.7152,.0722))),.28)*.83;
+     vec3 saltwater=vec3(.015,.047,.078)+tile*vec3(.31,.56,.84);
+     float reflection=pow(max(0.,dot(reflect(dir,vec3(0.,1.,0.)),sunlight)),47.);
+     saltwater+=vec3(.72,.72,.68)*reflection;
+     color=mix(color,mix(land,saltwater,wet),.986*plate);
+   }
    tint=mix(vec3(.264,.319,.372),horizon,
             max((.055+.46*solar)*(.44+.56*path),smoothstep(5600.,14500.,distanceToCamera)));`:''}/*@end*/
    vec3 t=exp(-vec3(.78,1.,1.25)*depth);
@@ -302,6 +324,10 @@ const terrainFS=airCode+`
    // Translucent seed heads catch the low sun at the edge of a dune.
    float backlight=pow(max(0.,dot(dir,sunlight)),4.);
    lit+=vec3(.036,.032,.015)*sward*shade*backlight*smoothstep(-.22,.29,clumps);
+   // Winter salt grass, interspersed with low darker stands of scrub.
+   float muted=smoothstep(125.,870.,dist)*(1.-engineering);
+   vec3 winter=vec3(dot(lit,vec3(.243,.67,.087)))*vec3(1.073,.989,.91);
+   lit=mix(lit,winter,.67*muted);
    `:''}/*@end*/float film=glaze*.88+damp*.10;
    vec3 reflection=reflect(dir,N);
    float schlick=.024+.80*pow(1.-clamp(dot(-dir,N),0.,1.),5.);
@@ -421,6 +447,7 @@ export async function makeCoast(scene,sunDir,horizon,small=false,pending=loadCoa
  const upgrade=()=>upgradeMaps?.([aerial,pad,sat,iss])
  const uniforms={aerial:{value:aerial},pad:{value:pad},sat:{value:sat},iss:{value:iss},localEye:{value:new T.Vector3(-6,86,5)},sunlight:{value:sunDir},horizon:{value:horizon},grain:{value:grainMap()},uSeconds:{value:0},spectrum:{value:makeSpectrum()},cloudLight:{value:null},skyCapture:{value:null},hasSky:{value:false}}
 /*@desktop*/ if(globalThis.spaceuVisuals){
+   uniforms.laguna={value:await globalThis.spaceuVisuals.laguna(T)}
    uniforms.surfaceDetail={get value(){
      const v=globalThis.spaceuVisuals
      if(v?.profile==='low')return 0
@@ -443,5 +470,5 @@ export async function makeCoast(scene,sunDir,horizon,small=false,pending=loadCoa
  const height=surface(beachGrid,land,axis)
  habitat(parent,height,small,aerial,uniforms,airCode)
  fabrication(parent,height)
- return {upgrade,setSky(tex,shade){uniforms.cloudLight.value=shade;uniforms.skyCapture.value=tex;uniforms.hasSky.value=true},update(time,cam){uniforms.uSeconds.value=time;if(cam)parent.worldToLocal(uniforms.localEye.value.copy(cam.position))},ground,ocean}
+ return {upgrade,/*@desktop*/laguna:uniforms.laguna,/*@end*/setSky(tex,shade){uniforms.cloudLight.value=shade;uniforms.skyCapture.value=tex;uniforms.hasSky.value=true},update(time,cam){uniforms.uSeconds.value=time;if(cam)parent.worldToLocal(uniforms.localEye.value.copy(cam.position))},ground,ocean}
 }

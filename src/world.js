@@ -22,7 +22,7 @@ import {makeStarship,PIN} from './starship.js'
 const STAND=80.6
 export async function setup(canvas){
  const lightDevice=/*@desktop*/globalThis.spaceuVisuals?false:/*@end*/navigator.maxTouchPoints>1
- const renderer=new T.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance',alpha:false})
+ const renderer=new T.WebGLRenderer({canvas,antialias:/*@desktop*/globalThis.spaceuVisuals?false:/*@end*/true,powerPreference:'high-performance',alpha:false})
 /*@desktop*/ if(globalThis.spaceuVisuals)globalThis.spaceuVisuals.bind(renderer)
 /*@end*/ const models=bootModels?.()
  const pending=loadCoast(lightDevice)
@@ -98,12 +98,12 @@ export async function setup(canvas){
  district.traverse(node=>{
    if(node.name==='Dune scrub / marsh canopy'||node.name==='Low windswept salt grass')vegetation.push(node)
  })
-/*@desktop*/ visuals?.enhanceSteel(T,rocket,ship,booster)
+/*@desktop*/ const steel=visuals?.enhanceSteel(T,rocket,ship,booster)
 /*@end*/ scene.add(rocket)
  let exhibit
  const effects=makeFX(scene,rocket,ship)
  const feeds=makeFeed(renderer,scene,ship,rocket),glass=makeGlass(renderer)
- const orbit=makeOrbit(scene,rocket,booster,ship,sun,fill,sunDir,[district,mount,tower]/*@desktop*/,planet/*@end*/)/*@desktop*/
+ const orbit=makeOrbit(scene,rocket,booster,ship,sun,fill,sunDir,[district,mount,tower]/*@desktop*/,{...planet,laguna:coast.laguna}/*@end*/)/*@desktop*/
  let solarEpoch=0
  function setDaylight(stage){
    const epoch=stage===4?380:stage===7?80947:stage===8?81129:0
@@ -111,7 +111,7 @@ export async function setup(canvas){
    solarEpoch=epoch
    localSun.fromArray(visuals.sunlight(epoch))
    sunDir.copy(localSun).applyQuaternion(district.quaternion)
-   air.setSun(sunDir)
+   coast.setSky(...air.setSun(sunDir,epoch,skyMap))
    shadowPose=-1
  }
 /*@end*/
@@ -119,7 +119,8 @@ export async function setup(canvas){
  function resize(){
    w=innerWidth;h=innerHeight;ar=w/h;small=ar<1.09;cam.aspect=ar
    dpr=/*@desktop*/globalThis.spaceuVisuals?.dpr(w,h)??/*@end*/Math.min(devicePixelRatio,Math.sqrt((lightDevice?2440000:4200000)/(w*h)),2)*quality
-   renderer.setPixelRatio(dpr);renderer.setSize(w,h,false)
+/*@desktop*/   if(visuals)dpr=visuals.output(w,h,dpr,!!cinema)
+/*@end*/   renderer.setPixelRatio(dpr);renderer.setSize(w,h,false)
  }
  // Only resize the 3D buffer. HUD text, control hit targets and the
  // 120 Hz integrator are independent of rendering quality.
@@ -188,8 +189,9 @@ export async function setup(canvas){
      time=t;menu=false;explore=false
    }
    const stage=menu?0:s.stage||0
-/*@desktop*/   if(visuals)setDaylight(stage)
-/*@end*/   const remote=orbit.tune(stage,s,time,post)
+/*@desktop*/   if(visuals){setDaylight(stage);air.overflight?.(null)}
+/*@end*/   const remote=orbit.tune(stage,s,time,post)/*@desktop*/
+   steel?.(stage,s,remote,visuals.daylight)/*@end*/
    const airborne=stage!==0&&stage!==4&&stage!==8
    let rollCam=0
    const won=s.done==='caught'||s.done==='win', failed=s.done&&!won
@@ -240,7 +242,11 @@ export async function setup(canvas){
    claws.scale.set(1+release*.16,1,1+release*.16)
    const baseY=showUpper?STAND+5.5:14.6
    berth.position.y=baseY-5.55;sideLamp.position.y=baseY-2.6
-   berth.intensity=throat?101:0;sideLamp.intensity=throat?45:0
+/*@desktop*/   if(visuals&&throat){
+     berth.position.set(.83,baseY-5.55,1.75)
+     sideLamp.position.set(-3.2,baseY-2.6,-1.7)
+   }
+/*@end*/   berth.intensity=throat?101:0;sideLamp.intensity=throat?45:0
    rocket.visible=!(impact&&post>2.8)
    let cx=.5,cy=.5
    cam.fov=40
@@ -325,11 +331,26 @@ export async function setup(canvas){
        pos.x+=kick*Math.sin(109*post);pos.y+=kick*Math.cos(88*post)
      }
    }
-   // Retain centimetre-scale separation between paving and roads at altitude.
+/*@desktop*/   if(visuals&&stage&&!specimen&&!sequence){
+     rollCam=visuals.trackingShot(s,post,view,cam,aim,pos,rollCam,ar)
+   }
+   if(visuals&&stage===5&&!specimen&&visuals.daylight<1){
+     // Reuse inspection lights at the two edges of the dispenser. Colour,
+     // falloff and relative positions stay fixed to the moving ship.
+     const local=(lamp,x,y,z)=>lamp.position.set(x,y,z).applyQuaternion(ship.quaternion).add(ship.position)
+        .applyQuaternion(rocket.quaternion).add(rocket.position)
+     local(berth,4.7,37,-6.4)
+     local(sideLamp,-4.7,36.4,-6.1)
+     berth.intensity=48*(1-visuals.daylight)
+     sideLamp.intensity=29*(1-visuals.daylight)
+   }
+/*@end*/   // Retain centimetre-scale separation between paving and roads at altitude.
    cam.near=specimen?.085:remote?.7:stage===7?Math.min(39,pos.y*.046):throat?.18:explore&&radius<90?.23:clip(pos.y*.046,2.6,86)
-   const flight=!!stage&&!sequence&&!specimen,watch=(stage===2||stage===5)&&s.eventT>=0
+   const flight=!!stage&&!sequence&&!specimen,watch=(stage===2||stage===5)&&s.eventT>=0/*@desktop*/
+   if(visuals)visuals.lens=null/*@end*/
    if(flight){
-     const g=instrumentLayout(w,h,touch,watch)
+     const g=instrumentLayout(w,h,touch,watch)/*@desktop*/
+     if(visuals)visuals.lens={w,h,g}/*@end*/
      const loss=Math.min(.39,(g.controls+g.depth*.84+g.bottom)*g.q/h)
      const usable=1-loss-g.top*g.q/h
      cy=g.top*g.q/h+usable*(.507+cy-(small?.425:lightDevice?.417:.46))
@@ -346,12 +367,15 @@ export async function setup(canvas){
      cam.fov=small?95:55;cam.near=.18
      rollCam=small?1.02:.415
    }
-   cam.setViewOffset(w,h,(.5-cx)*w,(.5-cy)*h,w,h)
+/*@desktop*/   if(visuals&&!small&&view===1&&(stage===2||stage===6||stage===7)){
+     rollCam=visuals.hullCamera(cam,ship,rocket,stage,ar,aim,pos)
+   }
+/*@end*/   cam.setViewOffset(w,h,(.5-cx)*w,(.5-cy)*h,w,h)
    cam.position.copy(pos);cam.lookAt(aim);if(rollCam)cam.rotateZ(rollCam)
    cam.updateMatrixWorld()
    effects.update(s,time,post,impact,menu,showroom,cam,stage)
-   if(dual(s,view)&&renderer.setScissorTest){feeds(w,h,s,post,touch);glass(w,h,touch,true);return}
-   if(!remote){coast.update(time,cam);air.update(time,cam)}
+   if(dual(s,view)&&renderer.setScissorTest){/*@desktop*/if(cinema)cinema(scene,cam,sun,true,(x=1,y=1)=>feeds(w*x,h*y,s,post,touch),small);else /*@end*/feeds(w,h,s,post,touch);glass(w,h,touch,true);return}
+   if(!remote){coast.update(time,cam);air.update(time,cam/*@desktop*/,stage/*@end*/)}
    const exposure=renderer.toneMappingExposure
    if(onBoard)renderer.toneMappingExposure=.69
    try{/*@desktop*/if(cinema)cinema(scene,cam,sun,remote);else /*@end*/renderer.render(scene,cam)}finally{renderer.toneMappingExposure=exposure}
@@ -367,5 +391,10 @@ export async function setup(canvas){
  function upgrade(){
    return Promise.all([coast.upgrade(),loadCloseups?.().catch(()=>{})])
  }
- return {frame,renderer,preset,adapt,upgrade,photo:downloadPhoto?photo:undefined}
+/*@desktop*/ if(visuals?.prime){
+   visuals.prepareMs=await visuals.prime(frame,document.getElementById('notice'))
+   setDaylight(0)
+   shadowPose=-1
+ }
+/*@end*/ return {frame,renderer,preset,adapt,upgrade,photo:downloadPhoto?photo:undefined}
 }

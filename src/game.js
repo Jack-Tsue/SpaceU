@@ -655,7 +655,7 @@ function tick(ms){
      if(overlay.width!==ow||overlay.height!==oh){overlay.width=ow;overlay.height=oh}
      ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,ow,oh);ctx.scale(q*ow/w,q*oh/h)
      sync(paint(ctx,w/q,h/q,m),q)
-/*@desktop*/     if(globalThis.spaceuVisuals&&animate)globalThis.spaceuVisuals.painted()
+/*@desktop*/     if(globalThis.spaceuVisuals&&animate)globalThis.spaceuVisuals.painted(m.s?.stage,m.view,m.s?.done)
 /*@end*/     dirty=false
    }
    if(!host.ready){
@@ -694,7 +694,12 @@ function fault(e){
 }
 scene.addEventListener('webglcontextlost',e=>{e.preventDefault();stop();fault(new Error('WebGL context lost'))})
 function launch(){
- setup(scene,fault).then(w=>{
+ setup(scene,fault).then(w=>{/*@desktop*/
+ const v=globalThis.spaceuVisuals
+ if(v?.primeInstruments){
+   const width=innerWidth,height=innerHeight
+   v.prepareMs+=v.primeInstruments(ctx,paint,m,viewport(width,height),width,height,v.hud(width,height))
+ }/*@end*/
  world=w
  if(embedded){
    if(host.human)takeover(resumeOnLoad)

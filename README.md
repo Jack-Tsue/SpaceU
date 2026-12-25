@@ -10,7 +10,7 @@
 
 Mac 版仅支持搭载 Apple 芯片且运行 macOS 14 或更高版本的 Mac。在“画质”菜单选择自动、画质优先或性能优先，按 Control + Command + F 切换全屏。Windows x64 在“显示”菜单调节，快捷键为 Ctrl + 1 / 2 / 3，F11 切换全屏。Mac 和 Windows 都会保存画质偏好。
 
-首关按第 16 飞的午后光照设置发射场，升空与次日回收分别计算太阳方位。箭体的焊缝与隔热瓦反射不同，发射台两侧有随点火展开的蒸汽。太空场景将 NASA 地球底图投影到球面上。云层、气流和轨迹为模拟效果。
+[第 16 飞逐关对照](docs/FLIGHT16.md) 收录了八关的实拍参考、机位和数据来源。按 C 切换视角，近看热分离、卫星部署、再入和塔架捕获。地面与轨道按任务时刻计算太阳方向，地影中的卫星由舱门两侧照亮。高空的金属蒙皮反射地球弧面，近地喷流跟随每一台工作中的发动机。轨迹、云层和气流经过简化。
 
 支持浮点渲染的设备会在内部使用线性 HDR 合成高光、遮蔽和泛光，输出到普通屏幕。仪表独立绘制。画质会根据 GPU、帧耗时和温度调整，低电量时自动模式偏向节能。各平台存档分别保存在本机。
 
@@ -19,6 +19,8 @@ Mac 版仅支持搭载 Apple 芯片且运行 macOS 14 或更高版本的 Mac。�
 - 以 [SpaceX 第 16 飞任务](https://www.spacex.com/launches/starship-flight-16/) 和 [Next Spaceflight 起飞记录](https://nextspaceflight.com/launches/details/8435/) 为时间基准。按发射场约北纬 26°、西经 97.16°，用 [NOAA 太阳位置近似算法](https://gml.noaa.gov/grad/solcalc/solareqns.PDF) 估算 2026 年 12 月 21 日 21:13:57 UTC 的太阳高度约 26°、方位约 223°。次日星舰接塔时的高度约 37°、方位约 203°。不含大气折射。
 - 对照 [SpaceX 升空照片](https://cdn.mos.cms.futurecdn.net/KsDnUAWxD79MoXCngpyjqc.jpg) 和 [助推器回收照片](https://cdn.mos.cms.futurecdn.net/a7FEyBPSVNfTpLccEo2MMo.jpg) 调校尾焰、空气透视和潟湖色彩。照片只作参考，未打入安装包。
 - 桌面端 `geo/december.jpg` 使用 [NASA Earth Observatory，Blue Marble Next Generation](https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/base-topography-bathymetry/) 的 [2004 年 12 月地形与海底地形合成图](https://assets.science.nasa.gov/content/dam/science/esd/eo/images/bmng/bmng-topography-bathymetry/december/world.topo.bathy.200412.3x5400x2700.jpg)，5400 × 2700 像素。轨道段用示意星下点和压缩时间，无法由这张底图还原飞行当日云图与精确航迹。
+
+- 博卡奇卡地区、墨西哥湾和夜间地球使用 [Sentinel-2、NASA GIBS / Terra MODIS 和 NASA Black Marble 影像](docs/FLIGHT16.md#地理数据和署名)。Contains modified Copernicus Sentinel data (2026).
 
 ## 从同一份游戏代码生成四个平台版本
 
