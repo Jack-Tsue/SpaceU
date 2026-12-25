@@ -5,8 +5,7 @@ import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {setImmediate as yieldToTasks} from 'node:timers/promises'
 import * as T from 'three'
-import {autopilot,dt,guide} from './src/missions.js'
-import {openLog,tally,passed,courses,modesU} from './src/career.js'
+import {File} from 'node:buffer'
 
 const [lang='zh',difficulty='0',width='1600',height='900']=process.argv.slice(2)
 const touch=process.argv.includes('touch'),notch=touch&&process.argv.includes('notch')
@@ -21,7 +20,7 @@ assert.ok(+width>0&&+height>0,'Invalid viewport')
 const source=file=>readFileSync(new URL('./src/'+file,import.meta.url),'utf8')
 const noop=()=>{},fields=new Map(),frames=new Map()
 let now=0,rafID=0,scene,draws=0,glassPasses=0
-const visibleText=new Set()
+const visibleText=new Set(),downloads=[],shares=[],captions=[],encodes=[]
 function events(o){
  const handlers=new Map()
  o.addEventListener=(name,cb)=>{
@@ -72,7 +71,11 @@ function element(tag,id=''){
   getAttribute:k=>attrs[k]??null,removeAttribute:k=>delete attrs[k],
   querySelectorAll(q){return this.children.flatMap(child=>[...(q==='#'+child.id||q===child.tagName.toLowerCase()||q==='*'?[child]:[]),...child.querySelectorAll(q)])},
   querySelector(q){return this.querySelectorAll(q)[0]||null},
-  click(){if(!this.disabled)this.dispatchEvent({type:'click'})},
+  click(){
+   if(this.disabled)return
+   if(this.tagName==='A'&&this.download)downloads.push({filename:this.download,url:this.href})
+   this.dispatchEvent({type:'click'})
+  },
   focus(){doc.activeElement=this},blur(){if(doc.activeElement===this)doc.activeElement=doc.body},
   setPointerCapture(ptr){captures.set(ptr,this)},
   hasPointerCapture(ptr){return captures.get(ptr)===this},
@@ -84,7 +87,10 @@ function element(tag,id=''){
   },
   getContext(){return ctx??=context(this)},
   toDataURL(type='image/png'){return 'data:'+type+';base64,AA=='},
-  toBlob(cb,type){cb(new Blob(['image'],{type}))}
+  toBlob(cb,type='image/png'){
+   encodes.push([this.width,this.height,type])
+   queueMicrotask(()=>cb(new Blob(['image'],{type})))
+  }
  })
  return el
 }
@@ -116,6 +122,24 @@ Object.assign(globalThis,{
   async decode(){}
  }
 })
+// Standalone Web uses the browser's local storage and native file sharing.
+// Install these before importing any module which detects the host at startup.
+globalThis.parent=window
+globalThis.File??=File
+Object.assign(navigator,{
+ canShare:({files})=>files?.length===1&&files[0].type==='image/png',
+ share:async data=>{shares.push(data)},
+ clipboard:{writeText:async text=>{captions.push(text)}}
+})
+// A delayed blob-URL revocation must not keep Node alive for 30 seconds.
+const schedule=setTimeout
+globalThis.setTimeout=(fn,ms,...args)=>{
+ const timer=schedule(fn,ms,...args)
+ if(ms>=30000)timer.unref()
+ return timer
+}
+const {autopilot,dt,guide}=await import('./src/missions.js')
+const {openLog,tally,passed,courses,modesU}=await import('./src/career.js')
 // Substitute exactly the renderer constructor. setup(), orbit camera, ship,
 // effects, terrain geometry and each rendered camera matrix are real.
 T.TextureLoader.prototype.loadAsync=async()=>new T.Texture()
@@ -149,7 +173,8 @@ const moduleURL=(file,code)=>{
 }
 const world=source('world.js').replace(/new T\.WebGLRenderer\(\{[^}]+\}\)/,'globalThis.fakeGPU')
 assert.ok(world.includes('globalThis.fakeGPU'),'Renderer hook needs updating')
-const game=source('game.js').replace(/(['"])\.\/world\.js\1/,()=>"'"+moduleURL('world.js',world)+"'")
+const cards=Array.from({length:8},(_,i)=>'data:image/jpeg;base64,'+readFileSync(new URL('./shots/stage'+(i+1)+'.jpg',import.meta.url),'base64'))
+const game=source('game.js').replace("'@STAGE_IMAGES@'",()=>JSON.stringify(cards)).replace(/(['"])\.\/world\.js\1/,()=>"'"+moduleURL('world.js',world)+"'")
 assert.ok(game.includes('data:text/javascript'),'Missing world import')
 // Keep the graphics tests audio-device-independent. Exercise actual toggle
 // plumbing here. audio-test.mjs also inspects which buffers start and stop.
@@ -165,6 +190,7 @@ globalThis.AudioContext=class {
 }
 const {m}=await import(moduleURL('game.js',game))
 assert.ok(m,'game.js must export its model as m')
+assert.ok(!m.embedded&&!m.attract,'Standalone Web must open the launch menu')
 function tick(n=1,seconds=dt){
  for(let i=0;i<n;i++){
   now+=seconds*1000
@@ -196,6 +222,38 @@ async function click(id,...screens){
  b.click()
  await until(...screens)
  if(m.screen!=='play')tick(3)
+}
+async function checkExport(stage,checkFallback=false){
+ const before=JSON.stringify(openLog()),initial=downloads.length,shared=shares.length,encoded=encodes.length
+ const filename='SpaceU-'+(stage?'Mission-'+String(stage).padStart(2,'0'):'Diploma')+'-'+(level+1)+'-'+m.cardLang+'.png'
+ const action=!stage&&level===2&&tally(openLog().runs[level])===24?'challenge':'share'
+ await click('save','card');await yieldToTasks()
+ assert.equal(downloads.length,initial+1,'Save must request one PNG download')
+ assert.equal(downloads.at(-1).filename,filename)
+ assert.match(downloads.at(-1).url,/^blob:/)
+ assert.equal(shares.length,shared)
+ await click(action,'card');await yieldToTasks()
+ assert.equal(shares.length,shared+1,'Share must use the browser file API when supported')
+ assert.equal(downloads.length,initial+1,'A successful share must not also download')
+ const {files,title,text}=shares.at(-1)
+ assert.equal(files.length,1)
+ assert.equal(files[0].name,filename)
+ assert.ok(files[0].size&&files[0].type==='image/png')
+ assert.equal(title,'SpaceU')
+ assert.match(text,/SpaceU/)
+ assert.equal(/[一-鿿]/.test(text),m.cardLang==='zh','Share text ignored the certificate language')
+ if(checkFallback){
+   const canShare=navigator.canShare
+   navigator.canShare=()=>false
+   try{await click(action,'card');await yieldToTasks()}finally{navigator.canShare=canShare}
+   assert.equal(downloads.length,initial+2,'Unsupported file sharing must fall back to download')
+   assert.equal(downloads.at(-1).filename,filename)
+   assert.equal(captions.at(-1),text)
+   assert.equal(shares.length,shared+1)
+ }
+ for(const info of encodes.slice(encoded))assert.deepEqual(info,[1440,1800,'image/png'])
+ assert.equal(encodes.length-encoded,checkFallback?3:2)
+ assert.equal(JSON.stringify(openLog()),before,'Export changed saved scores')
 }
 const held=new Set()
 function key(type,code){
@@ -433,6 +491,18 @@ async function probeTouch(){
 
 async function fly(stage){
  await click('launch','play')
+ if(stage===1){
+   tick(3)
+   const pausedAt=m.s.t
+   assert.ok(m.tutorial&&button('understood'),'First flight must offer the one-time attitude lesson')
+   assert.ok(!button('stick')&&!button('pause'),'Lesson left live controls exposed')
+   assert.ok([...visibleText].some(s=>lang==='zh'?s.includes('小白点'):/white dot/i.test(s)))
+   tick(180)
+   assert.equal(m.s.t,pausedAt,'Flight advanced behind tutorial')
+   await click('understood','play');tick()
+   assert.equal(fields.get('spaceu.attitude.1'),'ok','Tutorial dismissal did not persist')
+ }
+ assert.ok(!m.tutorial&&!button('understood'))
  const s=m.s
  assert.equal(s.stage,stage)
  assert.equal(s.level,level)
@@ -462,6 +532,10 @@ async function fly(stage){
  console.log(stage,courses[stage-1][+(lang==='en')],s.t.toFixed(2)+'s',s.score+'/100',s.stars+'/3')
 }
 for(let i=0;i<450&&m.screen==='loading';i++)await new Promise(done=>setTimeout(done,12))
+await until('difficulty')
+tick(4)
+for(const i of [0,1,2])assert.ok(button('mode'+i).textContent.includes(modesU[i][+(lang==='en')]))
+await click('back','home')
 await until('home')
 tick(4)
 function checkHomeLanguage(expected){
@@ -510,6 +584,7 @@ for(let stage=1;stage<=8;stage++){
    const before=JSON.stringify(openLog())
    await click('cert','card')
    assert.equal(m.card,4)
+   await checkExport(4)
    await click('cardlang','card')
    assert.notEqual(m.cardLang,m.lang)
    await click('back','result')
@@ -532,11 +607,18 @@ for(let stage=1;stage<=8;stage++){
    assert.equal(JSON.stringify(openLog()),before)
  }
  if(stage<8)await click('next','brief','map')
- else await click('next','card')
+ else{
+   assert.match(button('next').textContent,/毕业证|DIPLOMA/)
+   if(level<2)assert.ok(button('challenge').textContent.includes(modesU[level+1][+(lang==='en')]))
+   else if(tally(m.log.runs[2])<24)assert.match(button('challenge').textContent,/24/)
+   else assert.match(button('challenge').textContent,/晒|share/i)
+   await click('next','card')
+ }
 }
 await yieldToTasks()
 tick(3)
 phase('card')
+assert.equal(m.perfect,tally(m.log.runs[level])===24,'Wrong honors for the current difficulty')
 assert.equal(m.card,0,'Final screen must award a diploma, not a stage certificate')
 assert.deepEqual([m.art?.width,m.art?.height],[1440,1800],'Missing diploma image')
 const log=openLog(),run=log.runs[level]
@@ -556,6 +638,7 @@ assert.equal(openLog().name,name.value)
 const original=JSON.stringify(openLog())
 await click('cardlang','card')
 assert.notEqual(m.cardLang,lang)
+await checkExport(0,true)
 await click('home','home')
 await click('medals','medals')
 if(button('page'))await click('page','medals')
@@ -597,6 +680,7 @@ await click('folder'+level,'archive')
 for(let i=0;i<=8;i++){
  await click('card'+i,'card')
  assert.equal(m.card,i)
+ assert.equal(m.perfect,!i&&tally(run)===24,'Perfect honors leaked between certificates')
  assert.equal(m.art.width,1440)
  await click('back','archive')
 }
@@ -609,14 +693,17 @@ phase('brief')
 assert.equal(JSON.stringify(openLog()),original,'Demo changed career')
 await click('launch','play')
 tick(20)
+assert.ok(!m.tutorial&&!button('understood'),'Tutorial repeated after graduation')
 window.dispatchEvent({type:'blur'})
 tick(2)
 phase('pause')
 const paused=m.s.t
 tick(75)
 assert.equal(m.s.t,paused)
+window.dispatchEvent({type:'focus'})
 await click('resume','play')
-tick(3300)
+for(let i=0;i<3300&&m.screen==='play';i++){steer({x:1,fire:true});tick()}
+steer();tick(220)
 phase('result')
 assert.notEqual(m.s.done,'win')
 const failed=openLog()
@@ -634,7 +721,8 @@ await click('back','result')
 assert.equal(reason,m.s.done)
 await click('rewind','play')
 assert.equal(m.practice,true)
-tick(800)
+for(let i=0;i<3400&&m.screen==='play';i++){steer({x:1,fire:true});tick()}
+steer();tick(220)
 phase('result')
 assert.deepEqual(openLog(),failed,'Unranked play affected progress')
 await click('retry','play')
@@ -648,3 +736,29 @@ assert.equal(openLog().runs[level].stages[0].stars,3)
 console.log('PASS • '+(touch?'delayed multitouch':'keyboard')+' • 9 certificates, language, archive, demo, pause, loss, rewind, replay, best scores and unranked isolation')
 
 if(touch)await probeTouch()
+
+// Existing Web players keep their name and earned stars when taking the
+// next difficulty, returning to a star hunt, or opening the perfect diploma.
+if(touch){await click('pause','pause');await click('home','home')}
+else{await click('map','map');await click('back','home')}
+const earned=openLog().runs[level],nextMode=Math.min(2,level+1)
+const missing=level<2?1:earned.stages.findIndex(r=>r.stars<3)+1
+const actionLabel=button('challenge')?.textContent
+assert.ok(actionLabel,'Missing post-graduation action on the home screen')
+if(level<2)assert.ok(actionLabel.includes(modesU[nextMode][+(lang==='en')]))
+await click('lang','home')
+assert.notEqual(button('challenge')?.textContent,actionLabel)
+await click('lang','home')
+if(missing){
+ await click('archive','archive');await click('card0','card')
+ await click('challenge','play');tick(3)
+ assert.deepEqual([m.level,m.stage,m.s.level,m.s.stage],[nextMode,missing,nextMode,missing])
+ assert.ok(!m.tutorial&&!m.practice)
+ assert.equal(openLog().level,nextMode)
+}else{
+ await click('challenge','card')
+ assert.deepEqual([m.card,m.cardLevel],[0,2])
+}
+assert.deepEqual(openLog().runs[level],earned)
+assert.equal(openLog().name,'Pilot U / 测试')
+console.log('PASS • standalone Web onboarding, local career, PNG download, file sharing, caption fallback and promotion')

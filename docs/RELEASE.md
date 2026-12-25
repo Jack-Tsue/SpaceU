@@ -1,0 +1,46 @@
+# SpaceU 开发与发布
+
+游戏逻辑、八关、操作、成绩和毕业证维护在 `src/`。TapTap 在打包时替换平台接口与资源加载器。Windows 直接使用通过验收的 Web 单文件。三个目标共用根目录的版本号，无需复制或分别修改游戏代码。
+
+## 日常开发
+
+1. 从最新 `main` 创建短期功能分支，用 GitHub 隐私邮箱提交。使用 Node 24.5 或更新版本，Actions 固定使用 24.24.0。
+2. 执行 `npm ci --ignore-scripts --no-audit --no-fund`。修改玩法后可执行 `npm run test:web` 或 `npm run test:taptap`。涉及地形和模型时先执行 `npm run build:taptap`，保留 `release/packed/` 下更新的压缩资源。
+3. 需要升级版本时执行 `npm version patch --no-git-tag-version` 或 `npm version minor --no-git-tag-version`。已有目标版本时跳过。
+4. 执行 `npm run ci` 和 `npm run verify`。如需同时生成 Windows 包并执行离线演练，可直接执行 `npm run check:all`。
+5. 审查变更，提交源码、测试、同步的两个 package 文件，以及生成的 `dist/index.html`、`tools/deploy/target.json` 和需要更新的压缩资源。不要纳入账号配置、回执、开发机设置或私有资产。提交后执行 `npm run release:check`。先推送功能分支，待 [SpaceU 工作流](https://github.com/Jack-Tsue/SpaceU/actions/workflows/ci.yml) 通过再合入 `main`。
+
+## GitHub Actions
+
+| 事件 | 执行内容 |
+| --- | --- |
+| 功能分支、PR、版本标签 | 扫描提交，校验项目文件，构建 Web 和 TapTap，测试各档关卡、存档和启动恢复，生成 Windows x64 包，启动检查并演练 SteamPipe |
+| 推送到 main | 前述检查全部成功后，核对线上 TapTap 版本。已有相同的社区版和推荐版时记录结果并跳过上传。存在差异时用专用凭据发布社区版、请求推荐审核 |
+| Actions 手动运行 | 对所选分支重新构建。同样仅允许当前 main 部署到 TapTap。重试前先核实线上状态 |
+
+公开 CI 仅使用只读仓库权限。发布环境限定本仓库和 main，应用二次核验分支最新提交。禁止通过 PR 目标上下文运行外部代码。发布步骤不会执行下载的游戏脚本。工作流使用固定提交的 Actions、带校验值的构建依赖和固定摘要的官方 TapTap 工具。
+
+| 输出 | 本地位置 | 核验方式 |
+| --- | --- | --- |
+| Web | `dist/index.html` | 可直接打开，Windows 包使用相同的 HTML 摘要 |
+| TapTap | `build/taptap/` | 文件摘要逐一匹配，快照与发布目标一致。仅本地的 `play/` 包含作品绑定 |
+| 桌面共享应用 | `build/steam-app/` | 用于跨平台比对，未含完整运行时 |
+| Steam Windows x64 | `build/steam/content/SpaceU.exe` | 保留全部 content 文件。在 Windows 验证窗口初始化、程序入口及渲染器隔离 |
+| 校验与演练 | `build/manifest.json`、`build/steam-preview.json` | 记录提交、版本、SHA-256、测试结果及离线演练状态 |
+
+Actions 的 Artifacts 提供上述平台产物。用版本和提交编号区分归档。Windows 包只保留 7 天，下载后保留完整目录。仓库默认不提交 Windows 运行时。运行 `npm run build` 不能产生通过测试的发布凭据。
+
+## TapTap 首次配置与续期
+
+原作品为 [SpaceU](https://play.taptap.com/g/82dj5w-spaceu)。云端使用 GitHub 的 `taptap-production` 环境，分支策略仅允许 main。唯一密钥是环境级 `TAPTAP_PLAY_TOKEN`。仅授权游戏读取、游戏发布。不要上传个人登录文件或个人通用令牌。
+
+在原作者电脑安装 GitHub CLI，登录仓库所有者，并保留官方 CLI 和本地作品绑定。通过 `npm run setup:delivery` 核实生产环境并完成一次设备授权。续期使用 `npm run setup:delivery -- --rotate`。此命令只配置环境，不推代码、不发布、不触发工作流。工具摘要不一致时先核对官方版本。
+
+- `npm run verify:live` 读取社区和推荐两个公开入口。已批准的相同快照无需凭据即可复核。新内容必须先配置专用密钥。
+- 若需从原作者电脑直接发布，完成代码审查后使用 `npm run release:local`。它先运行本地验收、Windows 打包和 Steam 演练，再调用已登录的本地 TapTap 官方工具。仅需要单独发布已测试的 TapTap 包时，依次执行 `npm run prepare:taptap` 和 `npm run publish:taptap`。不要与云端任务同时上传。
+- 本地 `release/receipt.json` 记录上次核实的社区快照。云端以 `tools/deploy/target.json` 的上一快照为更新条件。遇到线上漂移、其他版本在审、平台优化或合并冲突会停止。先以官方状态核对实际社区快照和审核意见，再重新验收。不要强制覆盖、撤回推荐或伪造基线。
+- 工作流回执只记录公开作品、快照、时间、提交及审核状态。进入队列不代表已通过。审核完成后再次运行公开入口检查。回滚应在新版本中恢复已验证内容，按正常流程发布。
+
+## Steam
+
+当前默认只执行打包和离线演练。不会登录 Steam，也不会把占位 ID 发送给平台。开通 Steamworks 后按 [Steam 部署说明](../tools/steam/README.md) 在受信任的构建机上使用真实应用与 Depot 配置。不要在公开仓库注册带有个人登录态的自托管运行器。

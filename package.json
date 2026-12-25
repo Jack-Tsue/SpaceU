@@ -1,1 +1,38 @@
-{"name":"spaceu","version":"2.3.0","private":true,"type":"module","scripts":{"build":"node build.mjs","test":"node check.mjs && node flight16-test.mjs && node missions-test.mjs && node audio-test.mjs && node integration.mjs zh 0 && node integration.mjs en 1 1440 900 && node integration.mjs en 2 393 852 touch notch && node integration.mjs zh 1 844 390 touch notch novibrate"},"dependencies":{"three":"0.180.0"},"devDependencies":{"esbuild":"0.20.2"}}
+{
+  "name": "spaceu",
+  "version": "2.5.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node tools/pipeline.mjs build",
+    "build:web": "node build.mjs",
+    "build:taptap": "node release/build.mjs",
+    "build:steam": "node build.mjs && node tools/steam/build.mjs",
+    "test": "node tools/pipeline.mjs ci",
+    "test:web": "node tools/web-tests.mjs",
+    "test:taptap": "node release/build.mjs --test && node release/test.mjs",
+    "ci": "node tools/pipeline.mjs ci",
+    "verify": "node tools/pipeline.mjs verify",
+    "prepare:taptap": "node tools/pipeline.mjs prepare",
+    "publish:taptap": "node release/publish.mjs",
+    "test:release": "node --test tools/deploy/test.mjs tools/steam/deploy-test.mjs",
+    "setup:delivery": "node tools/deploy/setup.mjs",
+    "check:network": "node tools/deploy/doctor.mjs",
+    "build:windows": "node tools/steam/build.mjs --windows --download && node tools/steam/test.mjs --windows",
+    "test:steam": "node tools/steam/rehearse.mjs",
+    "deploy:steam": "node tools/steam/deploy.mjs --upload",
+    "verify:live": "node tools/deploy/live.mjs",
+    "release:check": "node tools/deploy/preflight.mjs",
+    "release:local": "npm run ci && npm run verify && npm run build:windows && npm run test:steam && npm run prepare:taptap && npm run publish:taptap",
+    "check:all": "npm run ci && npm run verify && npm run build:windows && npm run test:steam"
+  },
+  "dependencies": {
+    "three": "file:vendor/three"
+  },
+  "devDependencies": {
+    "esbuild": "0.20.2"
+  },
+  "engines": {
+    "node": ">=24.5.0"
+  }
+}

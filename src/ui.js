@@ -1,12 +1,14 @@
-import {pair,courses,chapters,modesU,medals,mishaps,views,tally,two,unlocked,passed} from './career.js'
+import {screenshots} from './platform.js'
+import {pair,courses,chapters,modesU,medals,mishaps,views,tally,two,unlocked,passed,challenge,afterWin,flightChoice,graduationStep} from './career.js'
 import {guide,brief,debrief} from './missions.js'
 const ink='#060606',fg='#fff',soft='#d1d2d4',faint='#a1a4a9',hot='#fff',orange='#ffffff',gold='#ffffff',ok='#7dffcd',edge='#ffffff42',glass='#0a0a0bdc'
 const PI=Math.PI,clamp=v=>Math.min(1,Math.max(0,v))
-import {portrait,scaleFor,dual} from './broadcast.js'
+import {portrait,scaleFor,dual} from './viewport.js'
 import {deck} from './mobileDeck.js'
+import {chooseFlight} from './flightDesk.js'
 import {instrumentLayout} from './viewport.js'
 import {telemetry} from './instruments.js'
-import {countAt,duration} from './starlink.js'
+import {countAt,duration} from './payload.js'
 export {portrait,scaleFor}
 // All hit areas share the same coordinates as the drawing. Real focusable buttons
 // stay in the DOM across frames, even when their label changes in flight.
@@ -114,7 +116,8 @@ export function paint(c,W,H,m){
  function head(){back();language();if(!slim)wordmark(cx-60,39,.77)}
  function panel(x,y,w,h){rect(x,y,w,h,'#080809dd');rect(x,y,w,1,edge)}
  function home(){
-   const x=slim?cx-177:Math.max(M,.057*W),y=slim?H-328:H-Math.min(435,H*.54),titleW=slim?348:Math.min(W*.51,720)
+   const stepUp=challenge(log,L)
+   const x=slim?cx-177:Math.max(M,.057*W),y=slim?H-(stepUp?390:328):H-Math.min(435,H*.54),titleW=slim?348:Math.min(W*.51,720)
    rect(0,0,W,H,slim?grad(0,y-175,0,H,'#06122500','#08132168','#040d19ae','#050e19a1'):grad(0,0,W*.74,0,'#0009','#0004','#0000'))
    rect(0,0,W,159,grad(0,0,0,159,'#000c','#0005','#0000'))
    if(!slim)rect(0,H*.32,W,H*.68,grad(0,H*.32,0,H,'#0000','#0005','#000a'))
@@ -137,14 +140,24 @@ export function paint(c,W,H,m){
    txt('STARSHIP',x-3,ty,z,fg,800,'left',titleW,false,-.027*z)
    txt('FLIGHT 16',x-2,ty+.96*z,z,fg,800,'left',titleW,false,-.027*z)
    const yy=y+z*2.47
-   txt(t('SpaceX 能做到。','SpaceX can.'),x,yy,slim?18:22,fg,500)
-   txt('Can U?',x+(slim?(en?110:132):(en?137:165)),yy,slim?18:22,fg,750)
-   const by=yy+(slim?32:36),bh=slim?51:56,bw=slim?135:183
-   const go=has?t('继续飞行','RESUME'):t('我上就我上','HOLD MY BEER')
-   rect(x,by,bw,bh,'#0004',2,fg,1.25)
-   txt(go,x+20,by+bh/2,slim?16:17,fg,650,'left',bw-61,false,.55)
-   arrow(x+bw-26,by+bh/2,fg);hit('start',go,x,by,bw,bh)
-   const ex=x+bw+(slim?17:34),ey=by+bh/2
+   const bh=slim?51:56,bw=slim?135:stepUp?146:183
+   let by=yy+(slim?32:36),ux=x
+   if(stepUp){
+     const b=slim?354:320
+     txt(stepUp.kind==='promote'?stepUp.tease:stepUp.grade+t('毕业证  ·  ',' DIPLOMA  /  ')+stepUp.detail,x,yy,slim?16:19,stepUp.color,700,'left',titleW)
+     btn('challenge',stepUp.label,x,by,b,bh,'go',slim?17:18)
+     if(slim)by+=62
+     else ux+=b+15
+   }else{
+     txt(t('SpaceX 能做到。','SpaceX can.'),x,yy,slim?18:22,fg,500)
+     txt('Can U?',x+(slim?(en?110:132):(en?137:165)),yy,slim?18:22,fg,750)
+   }
+   const go=stepUp?t('飞行计划','FLIGHT PLAN'):has?t('继续飞行','RESUME'):t('选择难度','DIFFICULTY')
+   rect(ux,by,bw,bh,'#0004',2,fg,1.25)
+   if(stepUp)mid(go,ux+bw/2,by+bh/2,slim?15:16,fg,650,bw-18)
+   else{txt(go,ux+20,by+bh/2,slim?16:17,fg,650,'left',bw-61,false,.55);arrow(ux+bw-26,by+bh/2,fg)}
+   hit('start',go,ux,by,bw,bh)
+   const ex=ux+bw+(slim?17:34),ey=by+bh/2
    const launchFilm=(id,txtButton,x,width)=>{
      const R=slim?10:13
      ring(x+R,ey,R,fg,1);path([x+R-2.7,ey-4.5,x+R+4.7,ey,x+R-2.7,ey+4.5],fg)
@@ -161,24 +174,6 @@ export function paint(c,W,H,m){
      txt(has?mode+'    /    '+passed(r)+' '+t('关通过','cleared')+'    /    '+tally(r)+' ★':t('8 个任务     /     24 颗星     /     1 张毕业证','8 MISSIONS    /    24 STARS    /    1 DIPLOMA'),x,ly,13,soft,500,'left',480,false,.6)
      txt('PAD 2     /     SUPER HEAVY  +  STARSHIP',W-M,ly,12,soft,500,'right',512,true,.62)
    }
- }
- function difficulty(){
-   rect(0,0,W,H,grad(0,0,W,H,'#000e','#000c','#0006'));head()
-   const w=slim?365:740,x=cx-w/2,y=Y+92
-   title('01    /    '+t('飞行辅助','FLIGHT ASSIST'),t('你有多大把握？','How hard can it be?'),x,y,w)
-   modesU.forEach((e,j)=>{
-     const rr=log.runs[j],yy=y+93+j*(slim?149:132),on=j===l
-     rect(x,yy,w,slim?136:119,on?'#ffffff18':'');rect(x,yy+(slim?136:119),w,1,on?fg:edge)
-     const u=x+(slim?20:93)
-     if(!slim)for(let k=0;k<3;k++)rect(x+27+14*k,yy+70-10*k,9,14+k*10,k<=j?hot:'#686868',1.5)
-     txt(N(e),u,yy+34,slim?21:27,fg,800,'left',w-(slim?71:290))
-     if(slim)lines(N(e,2),u,yy+68,w-38,14,soft,18)
-     else txt(N(e,2),u,yy+76,17,soft,500,'left',w-141)
-     tag(passed(rr)+'/8    '+tally(rr)+'/24 ★',slim?u:x+w-195,yy+(slim?111:34),on?gold:soft,146,13)
-     arrow(x+w-32,yy+(slim?32:56),on?orange:fg)
-     hit('mode'+j,N(e),x,yy,w,slim?136:119)
-   })
-   txt(t('各档独立存档，随时可以切换。','Each difficulty keeps its own progress.'),x,y+(slim?569:517),15,soft,500,'left',w)
  }
  function cover(i,x,y,w,h,opacity=1){
    if(x===0&&y===0&&w===W&&h===H){x-=port.left;y-=port.top;w+=port.left+port.right;h+=port.top+port.bottom}
@@ -210,7 +205,7 @@ export function paint(c,W,H,m){
      }
      const base=dy+8*h+21
      txt(passed(r)+' / 8   '+t('已通过','cleared')+'      '+tally(r)+' / 24 ★',x,base,16,gold)
-     if(r.date)btn('graduate',t('毕业证书','Diploma'),x+dlw-135,base-19,135,40,'accent')
+     if(r.date)btn('graduate',flightChoice(log,L,l).award,x+dlw-146,base-19,146,40,'accent')
    }
    if(!slim||only){
      const u=slim?x:x+514,v=slim?y:y-5,pw=slim?w:586,px=u+(slim?18:32),ww=pw-2*(px-u)
@@ -244,9 +239,53 @@ export function paint(c,W,H,m){
        t('一星解锁下关，演示和练习不计分。','One star opens the next flight. Demos and practice are unranked.'),px,yy+258,14,bonus?ok:faint,500,'left',ww)
    }
  }
+ function flightSchool(){
+   const compact=m.touch&&!slim&&port.height<560
+   const k=slim?1:compact?1.78:1.17
+   const x=cx-180*k,y=cy-(slim?205:174)*k
+   const green='#7ff7cd'
+   rect(0,0,W,H,'#00081463')
+   c.save();c.translate(x,y);c.scale(k,k)
+   rect(0,.01,360,348,grad(0,0,350,355,'#172934f8','#0b1722fa','#09121dfc'),2,'#e0f4ff50',1)
+   rect(0,.01,360,1,grad(0,0,360,0,'#ffffff13','#d5eeffbf','#ffffff13'))
+   tag(t('01   /   起飞教学','01   /   LIFTOFF'),23,25,green,190,12)
+   txt('SPACEU',337,25,12,'#bfcedc',700,'right',90,true,2)
+   mid(t('控制机身姿态','Steer the rocket'),180,63,26,fg,670,329)
+   // The white particle returns to centre when the opposite side lights up.
+   const seconds=age%5.8,idle=seconds%2.9,sign=seconds<2.9?1:-1
+   const phase=Math.max(0,Math.min(1,(idle-1.08)/.78))
+   const a=180,b=145,offset=sign*38*(1-phase*phase*(3-2*phase))
+   ring(a,b,52,'#00071180');ring(a,b,52,'#bcddee69',1.2)
+   ring(a,b,42,'#99bcdb37',1)
+   for(let j=0;j<36;j++){
+     const angle=j*Math.PI/18,r=j%9?48:41,dx=Math.sin(angle),dy=Math.cos(angle)
+     path([a+dx*r,b+dy*r,a+dx*52,b+dy*52],j%9?'#8ba5b583':'#e7f8ff',1.2)
+   }
+   path([a-42,b,a+42,b],'#e0f8ff4a',1)
+   path([a,b-43,a,b+43],'#e0f8ff4a',1)
+   ring(a,b,15,Math.abs(offset)<15?'#52ffb747':'#52ffb718')
+   ring(a,b,15,green,2.2)
+   ring(a+offset,b,8,'#000b1cf2');ring(a+offset,b,5.6,fg)
+   for(const side of [-1,1]){
+     const lit=side===-sign&&idle>.39&&idle<1.88
+     const px=a+side*105
+     c.save();c.translate(px,b)
+     arrow(0,-10,lit?green:'#73889a',side)
+     mid(m.touch?(side===1?t('点右侧','Tap right'):t('点左侧','Tap left')):side===1?'D':'A',0,15,15,lit?green:'#9babb9',650,83)
+     c.restore()
+   }
+   mid(t('看左下方仪表，让小白点留在绿圈里。','Keep the white dot in the green ring.'),180,223,16,fg,550,322)
+   mid(m.touch?t('白点偏右就点左侧，偏左就点右侧。','Drifting right? Tap left, and vice versa.'):t('白点偏右按 A，偏左按 D。','Drifting right? Press A. Left? Press D.'),180,249,15,'#c5d5e2',500,321)
+   const label=t('明白了，开始飞行','Got it. Take control')
+   rect(22,277,316,50,fg,2)
+   mid(label,180,303,17,ink,670,251);arrow(311,302,ink)
+   c.restore()
+   buttons.length=0
+   hit('understood',label,x+22*k,y+277*k,316*k,50*k)
+ }
  function hud(){
    const {s,input:u,practice,view}=m,demo=p==='demo',replay=p==='replay',live=p==='play',post=p==='post',b=brief(n,l,L)
-   const g=guide(s,L,demo?u:null),touch=slim||m.touch,elapsed=Math.max(0,s.t-s.eventT)
+   const g=guide(s,L,demo&&!(m.attract&&s.t>10.5)?u:null),touch=slim||m.touch,elapsed=Math.max(0,s.t-s.eventT)
    const sep=n===2&&s.eventT>=0,drop=n===5&&s.eventT>=0,watch=sep||drop,split=dual(s,view)
    const stage=n<5?'SUPER HEAVY':'STARSHIP',status=demo?t('演示','DEMO'):replay?t('回放','REPLAY'):practice?t('练习','PRACTICE'):two(n)+'/08'
    const pad=m.pad||{}, layout=instrumentLayout(port.width+port.q*(port.left+port.right),port.height+port.q*(port.top+port.bottom),touch,watch)
@@ -263,12 +302,24 @@ export function paint(c,W,H,m){
      if(has('SPACE')&&g.action)hit('keySpace',g.action,actionX-actionR,base-actionR,2*actionR,2*actionR)
    }
    telemetry({c,W,H,cx,m,n,s,u,layout,practice,view,demo,replay,live,post,g,touch,elapsed,sep,drop,watch,split,stage,status,course,pad,port,has,ready,base,steer,right,th,tw,actionR,actionX,en,t,N,txt,mid,tag,btn,hit,rect,grad,path,ring,arrow})
-   if(post){hit('back',t('查看结算','Show results'),-port.left,-port.top,W+port.left+port.right,H+port.top+port.bottom);return}
+   if(post){hit('back',t('查看结算','Show results'),0,0,W,H);return}
+   if(live&&m.pulse){
+     const k=clamp((m.pulse.age||0)/.38),px=m.pulse.x*(W+port.left+port.right)-port.left,py=m.pulse.y*(H+port.top+port.bottom)-port.top
+     c.save();c.globalAlpha=1-k
+     ring(px,py,(6+18*k)/port.q,'#fff',1.5/port.q)
+     ring(px,py,3/port.q,'#fff')
+     c.restore()
+   }
    if(!touch&&!watch){
      const key=(k,label,x,y,w,h,active,lit=false)=>{
        rect(x,y,w,h,active?fg:lit?'#1646389e':'#08121d48',2,lit?ok:'#ffffff6e')
        mid(label,x+w/2,y+h/2+1,13.5,active?ink:lit?ok:fg,600,w-11)
        if(live)hit('key'+k,label,x,y,w,h)
+       if(m.attract&&active){
+         const radius=6/port.q
+         ring(x+w*.5,y-radius-3,radius+1.3,'#0008')
+         ring(x+w*.5,y-radius-3,radius,fg)
+       }
      }
      const spec=[['KeyA','A',u.x<0],['KeyD','D',u.x>0]]
      if(has('WS'))spec.push(['KeyW','W',u.z<0],['KeyS','S',u.z>0])
@@ -281,8 +332,8 @@ export function paint(c,W,H,m){
  function pause(){
    shade('#000000aa')
    const large=m.touch&&!slim&&port.height<560,show=m.touch&&m.canVibrate
-   const hh=m.touch?Math.min(99,Math.max(large?81:53,44/port.q)):53
-   const opts=[['resume',t('继续飞行','Resume')],['retry',t('重新开始','Restart')],['sound'],['map',t('飞行计划','Flight plan')],['home',t('返回首页','Home')]]
+   const hh=m.touch?Math.min(84,Math.max(large?81:53,44/port.q)):53
+   const opts=[['resume',t('继续飞行','Resume')],['retry',t('重新开始','Restart')],['difficulty',t('切换难度','Difficulty')+'   /   '+mode],['sound'],['map',t('飞行计划','Flight plan')],['home',t('返回首页','Home')]]
    const w=large?600:slim?360:435,h=126+opts.length*(hh+12),x=cx-w/2,y=cy-h/2
    panel(x,y,w,h);mid(t('飞行暂停','Flight paused'),cx,y+52,large?39:31)
    opts.forEach(([id,label],j)=>{
@@ -295,11 +346,12 @@ export function paint(c,W,H,m){
  }
  function result(){
    const {s,outcome:o,practice}=m,g=guide(s,L),win=s.done==='win',why=mishaps[s.done]||mishaps.out
-   const w=slim?368:536,x=slim?cx-w/2:Math.max(M,cx-558),y=cy-311,px=x+25,ww=w-50
+   const step=graduationStep(m)
+   const w=slim?368:536,x=slim?cx-w/2:Math.max(M,cx-558),height=step?666:622,y=cy-height/2,px=x+25,ww=w-50
    rect(0,0,W,H,grad(0,0,W,0,'#000000ee','#00000088','#00000022'))
-   panel(x,y,w,622)
+   panel(x,y,w,height)
    tag((practice?t('练习记录','PRACTICE'):t('飞行记录','FLIGHT LOG'))+'   /   '+two(n)+'    '+N(course,2),px,y+32,orange,ww)
-   txt(win?(n===8?t('两级回收成功','Both stages home'):t('任务完成','Mission clear')):N(why),px,y+83,slim?32:38,fg,800,'left',ww)
+   txt(step?mode+t('  ·  毕业！','  /  CLEARED'):win?(n===8?t('两级回收成功','Both stages home'):t('任务完成','Mission clear')):N(why),px,y+83,slim?32:38,step?step.color:fg,800,'left',ww)
    if(win){
      for(let j=0;j<3;j++){
        const f=clamp((age-.15*j)/.26)
@@ -320,8 +372,10 @@ export function paint(c,W,H,m){
    }
    rect(px,y+299,ww,1,edge)
    const memo=win?N(course,4):N(why,2)
-   tag('CTRL',px,y+331,orange,50)
-   txt(memo,px+56,y+332,16,soft,600,'left',ww-56)
+   if(!step){
+     tag('CTRL',px,y+331,orange,50)
+     txt(memo,px+56,y+332,16,soft,600,'left',ww-56)
+   }
    if(win&&age<1.45){
      c.save()
      for(let j=0;j<s.stars;j++)for(let k=0;k<16;k++){
@@ -337,12 +391,17 @@ export function paint(c,W,H,m){
    const names=o.newBadges.map(key=>N(medals.find(b=>b[0]===key),1))
    const msg=practice?t('练习不计分，重新挑战可获得星级。','Practice only. Retry the full mission to earn stars.'):
      names.length?t('解锁  ','Earned  ')+names.join('  ·  '):win?g.reason:r.losses>=5?t('飞控建议，看看演示。','Flight control recommends the demo.'):t('本关第 ','Attempt ')+r.stages[a].tries+t(' 次尝试','')
-   txt(msg,px,y+370,15,names.length?gold:soft,600,'left',ww)
    const good=win&&!practice
-   btn(good?'next':'retry',good?(n===8?t('给我颁证','Get diploma'):t('下一关','Next flight')+'   '+two(n+1)):practice?t('正式挑战','Fly for real'):t('刚才不算','One more try'),px,y+406,ww,58,'go',20)
-   const arr=good?[['cert',t('领取认证','Certificate')],['retry',t('再飞一次','Retry')]]:[['rewind',t('回退练习','Rewind')],['demo',t('看演示','Demo')]]
+   txt(msg,px,y+(step?321:370),15,names.length?gold:soft,600,'left',ww)
+   if(step){
+     btn('next',step.claim,px,y+344,ww,52,'accent',17)
+     txt(step.tease,px,y+425,18,fg,700,'left',ww)
+     txt(step.detail,px,y+451,15,step.color,550,'left',ww)
+     btn('challenge',step.label,px,y+473,ww,53,'go',19)
+   }else btn(good?'next':'retry',good?afterWin(m).label:practice?t('正式挑战','Fly for real'):t('刚才不算','One more try'),px,y+406,ww,58,'go',20)
+   const arr=good?[['cert',t('本关认证','Certificate')],['retry',t('再飞一次','Retry')]]:[['rewind',t('回退练习','Rewind')],['demo',t('看演示','Demo')]]
    arr.push(['replay',t('慢放复盘','Replay')],['map',t('飞行计划','Flight plan')])
-   arr.forEach(([id,name],j)=>btn(id,name,px+j%2*(ww/2+5),y+476+58*Math.floor(j/2),ww/2-5,47))
+   arr.forEach(([id,name],j)=>btn(id,name,px+j%2*(ww/2+5),y+(step?539:476)+58*Math.floor(j/2),ww/2-5,47))
  }
  // Distinct silhouettes on the trophy shelf. Line weights are fixed in
  // physical units of the common artboard for consistency across locales.
@@ -423,11 +482,68 @@ export function paint(c,W,H,m){
      if(q.stars)hit('card'+(j+1),N(courses[j]),u,v,ww,h)
    }
    const v=y+(slim?549:512)
-   if(run.date)btn('card0',t('查看毕业证书','View diploma'),x,v,w,57,'go',19)
-   else txt(t('通过八关颁发毕业证，单关通过即可领证。','Pass a flight to earn its certificate. Clear all eight to graduate.'),x,v+22,16,soft,600,'left',w)
+   const award=flightChoice(log,L,lvl).award
+   if(run.date)btn('card0',t('查看','View ')+award+'   ·   '+tally(run)+'/24 ★',x,v,w,57,'go',19)
+   else txt(t('通过八关可获得'+award,'Clear all eight to earn the '+award),x,v+22,16,soft,600,'left',w)
+ }
+ // Animate only the preview. The clean screenshot is the original static image.
+ function artworkFrame(x,y,w){
+   if(!m.art)return
+   const h=w*1.25
+   c.drawImage(m.art,x,y,w,h)
+   if(m.card||m.reducedMotion||age>=1.85)return
+   const f=clamp((age-.22)/1.6)
+   if(!f||f>=1)return
+   const u=x+w*(f*2.05-.4),s=w*.23
+   const gleam=grad(u-s,y,u+s,y+h*.15,'#ffffff00','#fffbe611','#ffffff44','#fff8ca12','#ffffff00')
+   c.save()
+   if(!m.perfect)c.globalAlpha=.48
+   rect(x,y,w,h,gleam)
+   c.restore()
+   if(!m.perfect)return
+   const [px,py]=[[.742,.082],[.5,.056],[.817,.045]][m.cardLevel]
+   const intensity=Math.sin(PI*f)**4
+   const xx=x+px*w,yy=y+py*h,r=w*.108*intensity
+   path([xx-r*2,yy,xx-r*.09,yy-r*.06,xx,yy-r*.56,xx+r*.08,yy-r*.06,xx+r*2,yy,xx+r*.08,yy+r*.06,xx,yy+r*.56,xx-r*.09,yy+r*.06],'#fffdebce')
+ }
+ function graduation(step){
+   const share=step.kind==='share',w=slim?Math.min(356,(H-342)*.8):Math.min((H-66)*.8,607)
+   const bw=slim?354:395,x=slim?cx-w/2:cx-(w+bw+64)/2,y=slim?79:cy-w*.625
+   if(m.art){
+     const d=1-clamp(age/.42)
+     artworkFrame(x,y+11*d*d,w)
+   }
+   const u=slim?cx-177:x+w+64,v=slim?y+w*1.25+22:cy-192
+   const grade=step.grade+t('毕业证书',' DIPLOMA')
+   if(slim)mid(m.perfect?step.grade+t(' · 满星',' · 24 ★'):grade,cx,46,15,step.color,700,W-263)
+   else{
+     tag(m.perfect?'SPACEU   /   24 ★':'SPACEU   /   08 OF 08',u,v,step.color,bw,13)
+     txt(grade,u,v+52,33,fg,750,'left',bw-74)
+   }
+   btn('cardlang',m.cardLang==='en'?'中文':'EN',slim?W-M-63:u+bw-64,slim?23:v+29,64,44)
+   const top=v+(slim?0:109)
+   txt(t('署名','Pilot'),u,top+22,16,soft)
+   hit('pilot',t('证书署名','Pilot name'),u+54,top,bw-54,45)
+   const b=top+(slim?71:86)
+   txt(step.tease,u,b,slim?16:18,fg,700,'left',bw)
+   txt(step.detail,u,b+(slim?23:29),slim?14:16,step.color,600,'left',bw)
+   const by=b+(slim?43:58),bh=slim?52:57
+   btn('challenge',step.label,u,by,bw,bh,'go',slim?17:19)
+   const row=by+bh+(slim?11:16),g=8,sz=slim?14:15
+   const actions=screenshots?(share?[]:[['save',t('截屏分享','View to share'),.38]]):
+     share?[['save',t('保存图片','Save PNG'),.38]]:[['save',t('保存图片','Save PNG'),.38],['share',t('分享','Share'),.36]]
+   if(screenshots||share)actions.push(['archiveCard',t('我的证书','Certificates'),screenshots&&share?.5:.36])
+   actions.push(['home',t('首页','Home'),screenshots&&share?.5:.26])
+   let xx=u
+   for(const [id,name,ratio] of actions){
+     const ww=(bw-(actions.length-1)*g)*ratio
+     btn(id,name,xx,row,ww,46,'',sz);xx+=ww+g
+   }
  }
  function certificate(){
    shade();back()
+   const step=m.card===0&&challenge(log,L,m.cardLevel)
+   if(step){graduation(step);return}
    const w=slim?Math.min(361,(H-296)*.8):Math.min((H-57)*.8,622),x=slim?cx-w/2:cx-(w+416)/2,y=slim?82:cy-w*.625
    if(m.art){
      c.save()
@@ -442,13 +558,13 @@ export function paint(c,W,H,m){
    txt(t('署名','Pilot'),u,yy+21,16,soft)
    hit('pilot',t('证书署名','Pilot name'),u+55,yy,bw-55,44)
    btn('cardlang',m.cardLang==='en'?'中文':'EN',slim?W-M-72:u,slim?23:yy+58,slim?72:94,44)
-   btn('save',t('保存图片','Save PNG'),u,yy+(slim?57:120),bw,53,'go',18)
-   btn('share',t('分享','Share'),u,yy+(slim?121:186),bw/2-5,45)
+   btn('save',screenshots?t('全屏查看，截屏保存','View for screenshot'):t('保存图片','Save PNG'),u,yy+(slim?57:120),bw,53,'go',18)
+   btn(screenshots?'archiveCard':'share',screenshots?t('我的证书','Certificates'):t('分享','Share'),u,yy+(slim?121:186),bw/2-5,45)
    btn('home',t('返回首页','Home'),u+bw/2+5,yy+(slim?121:186),bw/2-5,45)
  }
  function tour(){
    rect(0,0,W,slim?172:132,grad(0,0,0,slim?172:132,'#000c','#0006','#0000'));back()
-   btn('photo',t('拍照','Snapshot'),W-M-111,24,111,42)
+   btn('photo',screenshots?t('隐藏界面','Hide HUD'):t('拍照','Snapshot'),W-M-111,24,111,42)
    const w=slim?365:1055,h=slim?3:9,by=H-(slim?174:75)
    rect(0,by-50,W,H-by+50,grad(0,by-50,0,H,'#09152500','#08172c1a','#06132337'))
    views.forEach((b,i)=>{
@@ -487,17 +603,29 @@ export function paint(c,W,H,m){
    const notes=[
      [t('01   八次接管','01   Eight handoffs'),t('从升空飞到星舰回收。每关一星就能继续，另两星看精度和操作。每档难度独立保存。','Fly from launch to ship catch. One star opens the next flight. Earn extras for precision and technique. Each difficulty saves separately.')],
      [t('02   瞄准绿圈','02   Aim for green'),m.touch?t('按住左下方任意位置，轻推微调。右侧滑动调推力，松手回中。动作键亮起时点按。','Drag from the lower left to steer. Slide on the right for thrust. Release to center. Tap the action when it lights up.'):t('方向用 A / D、W / S，推力用 ↑ / ↓，空格触发动作。点按微调，提前松手。','Steer with A / D and W / S. Use ↑ / ↓ for thrust and Space for actions. Tap gently and release early.')],
-     [t('03   随时复盘','03   Replay and practice'),m.touch?t('右上角切换机位或暂停，可在暂停页开关音效。演示和回退练习都不计分。','Tap the camera to switch views. Pause to toggle sound. Demos and rewind practice are unranked.'):t('C 换视角，Esc 暂停，M 切换音效，R 重飞，V 观景。演示显示操作过程，回退可练习最后几秒，两者都不计分。','C changes view, Esc pauses, M toggles sound, R retries, V explores. Watch demo inputs or rewind to practice. Both are unranked.')],
-     [t('04   游戏说明','04   About'),t('独立制作的虚拟飞行挑战。T+ 按第 16 飞时间表压缩。轨迹与速度为游戏模拟。进度和证书署名只保存在本机浏览器。','Unofficial arcade flight game. T+ follows a compressed Flight 16 timeline. Flight data is simulated. Progress and pilot name stay in this browser.')]
+     [t('03   随时复盘','03   Replay and practice'),m.touch?t('右上角切换机位或暂停，可在暂停页开关音效。演示和回退练习都不计分。','Tap the camera to switch views. Pause to toggle sound. Demos and rewind practice are unranked.'):t('C 换视角，P 暂停，M 切换音效，R 重飞，V 观景。演示显示操作过程，回退可练习最后几秒，两者都不计分。','C changes view, P pauses, M toggles sound, R retries, V explores. Watch demo inputs or rewind to practice. Both are unranked.')],
+    screenshots?[t('04   游戏说明','04   About'),t('独立制作的虚拟飞行挑战。T+ 按第 16 飞时间表压缩。轨迹与速度为游戏模拟。通过平台保存进度，证书署名仅本次有效。','Unofficial arcade flight game. T+ follows a compressed Flight 16 timeline. Flight data is simulated. The platform saves progress. Signatures last for this session.')]:[t('04   游戏说明','04   About'),t('独立制作的虚拟飞行挑战。T+ 按第 16 飞时间表压缩。轨迹与速度为游戏模拟。进度和证书署名只保存在本机浏览器。','Unofficial arcade flight game. T+ follows a compressed Flight 16 timeline. Flight data is simulated. Progress and pilot name stay in this browser.')]
    ]
    notes.forEach(([k,s],j)=>{const yy=y+102+j*(slim?116:99);txt(k,x,yy,18,fg,700);lines(s,x,yy+33,w,slim?15:17,soft,slim?21:24)})
    tag('NOAA  /  USGS  /  NASA  /  THREE.JS',x,y+(slim?574:530),faint,w)
-   btn('credits',t('卫星影像改编自 © SpaceFrom.Space · CC BY 2.0 ↗','Satellite image adapted from © SpaceFrom.Space · CC BY 2.0 ↗'),x,y+(slim?599:548),w,43,'',14)
+   btn('credits',t('素材署名与许可','Credits and licenses'),x,y+(slim?599:548),w,43,'',14)
  }
  c.lineJoin='round';c.lineCap='round'
- const screens={home,difficulty,map:board,brief:board,play:hud,demo:hud,replay:hud,post:hud,pause,result,medals:achievements,archive,card:certificate,help,explore:tour}
- if(!(m.touch&&!slim&&port.height<560&&deck({c,W,H,m,txt,mid,tag,btn,hit,rect,grad,arrow,ring,star,stars,cover,wordmark,sound,lines,t,N,badge})))screens[p]()
- if(m.flash||m.storage===false&&p==='home'){
+ if(m.clean){
+   if(p==='card'&&m.art){
+     rect(0,0,W,H,ink)
+     const w=Math.min(W,H*.8)
+     c.drawImage(m.art,cx-w/2,cy-w*.625,w,w*1.25)
+   }
+   c.restore()
+   return []
+ }
+ const screens={home,map:board,brief:board,play:hud,demo:hud,replay:hud,post:hud,pause,result,medals:achievements,archive,card:certificate,help,explore:tour}
+ const choose=p==='difficulty'||m.launchChoice||m.switching
+ if(choose)chooseFlight({c,m,W,H,slim,txt,mid,rect,grad,path,star,hit,ring,arrow,wordmark,t})
+ else if(!(m.touch&&!slim&&port.height<560&&deck({c,W,H,m,txt,mid,tag,btn,hit,rect,grad,arrow,ring,star,stars,cover,wordmark,sound,lines,t,N,badge,artworkFrame})))screens[p]()
+ if(m.tutorial&&p==='play'&&!choose)flightSchool()
+ else if(m.flash||m.storage===false&&p==='home'){
    const label=m.flash||t('存储不可用，进度仅本次有效','Storage blocked. Progress is temporary.')
    const w=Math.min(W-24,Math.max(220,label.length*(en?9:16)+38))
    rect(cx-w/2,76,w,43,'#111111fa',11,'#ffffff65');mid(label,cx,98,15,fg,650,w-18)

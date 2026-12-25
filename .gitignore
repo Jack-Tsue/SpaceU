@@ -7,3 +7,29 @@ node_modules/
 __pycache__/
 .env
 .env.*
+
+# Generated community files and local publishing tool
+/play/
+/.play-build-*/
+/release/taptap-play.mjs
+/release/receipt.json
+/.tap-next/
+/build/
+/tools/steam/.test-stage/
+/release/receipts/
+.taptap-play.json
+
+# Developer settings and per-machine credentials / delivery state
+/.codex/
+*.pem
+*.pfx
+*.p12
+*.key
+*.vdf
+*.ssfn
+ssfn*
+/steamcmd/
+/.steam/
+steam_appid.txt
+/.steam-*/
+*.bundle

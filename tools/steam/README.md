@@ -1,0 +1,27 @@
+# SpaceU Windows x64 和 SteamPipe
+
+## 无账号打包与演练
+
+在游戏根目录运行 `npm ci --ignore-scripts --no-audit --no-fund`，再执行 `npm run check:all`。在干净提交上运行，避免验收清单指向旧提交。Windows 运行时使用 `runtime.json` 固定的 Electron 官方 ZIP 和 SHA-256。下载源为 [Electron 官方发布页](https://github.com/electron/electron/releases/tag/v45.8.2)。默认在线下载，已有 ZIP 时可把 `SPACEU_ELECTRON_ARCHIVE` 设为其绝对路径，仍会校验摘要。
+
+- `npm run ci` 构建 `build/steam-app/` 供多平台比较，`npm run verify` 核对受测文件。
+- `npm run build:windows` 将同一份 HTML 打进 Windows 运行时，生成 `build/steam/`。在 Windows 上启动隐藏窗口验证游戏初始化、Node 隔离和沙箱。其他平台仅检测文件和 PE 架构。
+- `npm run test:steam` 在临时目录检查所有文件、应用版本、提交、HTML、Windows 入口、共享文件与 SHA-256 清单，生成 Preview 模式的 VDF。演练只写入 `build/steam-preview.json`，不会调用 SteamCMD，不会请求或使用账号，也不验证服务器端授权。
+
+请完整解压 Windows 产物，在 `content/` 运行 `SpaceU.exe`。支持 F11。存档按本机用户保存，与 TapTap 分开。发布前仍需实机检查帧率、操作、升级、离线运行、毕业证导出和存档。应用未接入 Steam 云同步或成就。
+
+## 开通 Steamworks 后
+
+在 Steamworks 建立应用和 Windows Depot，配置启动文件 `SpaceU.exe`。使用专用构建账号，在仓库外安装 SteamCMD 并在受信任的电脑上完成首次登录和 Steam Guard。保留 SteamCMD 自己的登录状态。不要在脚本参数、仓库或公开日志中放密码、一次性验证码、账号配置文件。
+
+选用同一提交的受测游戏、发布清单和 Windows 候选。可从对应的 GitHub Actions 运行下载 Windows 包到 `build/steam/`、manifest 到 `build/`，并使用该提交的 `dist/index.html`。从同次受信任的 SteamPipe-preview 回执读取 `sumsSha256`，不要从未经核对的候选重新推算可信摘要。
+
+| 仅在受信任构建机设置 | 用途 |
+| --- | --- |
+| `STEAM_APP_ID`、`STEAM_DEPOT_ID` | 本作品的真实数字编号 |
+| `STEAMCMD_PATH` | 仓库外的 SteamCMD 绝对路径 |
+| `STEAM_BUILD_ACCOUNT` | 已登录的专用构建账号 |
+| `STEAM_SUMS_SHA256` | 同次可信验收记录的 Windows 清单摘要 |
+| `STEAM_BRANCH` | 可选的已建测试分支，留空仅上传 |
+
+执行 `npm run deploy:steam` 才会调用 SteamCMD。仅在进程成功、日志没有失败信号、且唯一 BuildID 与 AppID 对应时生成 `build/steam-receipt.json`。工具拒绝演练编号和默认公开分支。若响应不确定，先在 Steamworks 核实上传结果，避免重复上传。测试分支的实际切换需在后台核实。公开默认分支和首次商店发行按 [SteamPipe 官方说明](https://partner.steamgames.com/doc/sdk/uploading) 和 [发行流程](https://partner.steamgames.com/doc/store/releasing) 在 Steamworks 处理。

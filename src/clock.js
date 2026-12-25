@@ -1,6 +1,6 @@
 // Game time is compressed. Milestones are based on the Flight 16 timeline.
 // Keep the clock independent from the physics timestep, also during replay.
-import {duration} from './starlink.js'
+import {duration} from './payload.js'
 const lerp=(a,b,u)=>a+(b-a)*Math.min(1,Math.max(0,u))
 export const events=[
  [0,'升空','LIFTOFF'],[58,'最大动压','MAX Q'],[138,'主机关机','MECO'],[140,'热分离','STAGE SEP'],

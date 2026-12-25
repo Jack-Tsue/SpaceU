@@ -11,7 +11,8 @@ import {makeRocket} from './rocket.js'
 import {makeFX} from './fx.js'
 import {clip} from './flight.js'
 import {makeAir} from './atmos.js'
-import {makeCoast} from './coast.js'
+import {makeCoast,loadCoast} from './coast.js'
+import {bootModels,loadCloseups,downloadPhoto} from './graphics.js'
 import {addSite} from './site.js'
 
 const V=(...args)=>new T.Vector3(...args), PI=Math.PI
@@ -20,7 +21,10 @@ import {makeStarship,PIN} from './starship.js'
 
 const STAND=80.6
 export async function setup(canvas){
+ const lightDevice=navigator.maxTouchPoints>1
  const renderer=new T.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance',alpha:false})
+ const models=bootModels?.()
+ const pending=loadCoast(lightDevice)
  renderer.debug.onShaderError=(gl,program,vs,fs)=>{
    const message=[gl.getProgramInfoLog(program),gl.getShaderInfoLog(vs),gl.getShaderInfoLog(fs)].filter(Boolean).join(' / ')
    const error=new Error(message);error.shaderFailure=true;throw error
@@ -32,15 +36,13 @@ export async function setup(canvas){
  const localSun=V(.74,.34,-.583).normalize()
  const sunDir=localSun.clone().applyQuaternion(district.quaternion)
  const air=makeAir(scene,renderer,sunDir)
- const lightDevice=navigator.maxTouchPoints>1
  scene.fog=new T.FogExp2(new T.Color(.52,.58,.635),.000276)
  // Capture the same volumetric sky as the camera, without buildings or
  // sun glints baked into the water. The probe is shared between all inlets.
  const skyMap=new T.WebGLCubeRenderTarget(lightDevice?64:160,{type:renderer.extensions.has('EXT_color_buffer_float')?T.HalfFloatType:T.UnsignedByteType,generateMipmaps:true,minFilter:T.LinearMipmapLinearFilter})
  const skyProbe=new T.CubeCamera(.4,52000,skyMap)
  skyProbe.update(renderer,scene)
- const coast=await makeCoast(district,localSun,air.horizon,lightDevice)
- coast.setSky(skyMap.texture,air.cloudLight)
+ const flight=Promise.all([makeCoast(district,localSun,air.horizon,lightDevice,pending),models])
  const sun=new T.DirectionalLight(0xffd7a4,4.86)
  sun.target.position.set(0,73,0);sun.position.copy(sun.target.position).addScaledVector(sunDir,450);sun.castShadow=true
  Object.assign(sun.shadow.camera,{left:-434,right:310,top:193,bottom:-229,near:8,far:1610})
@@ -55,6 +57,8 @@ export async function setup(canvas){
  first.children.forEach(child=>{if(child.name.endsWith('stabilizer'))child.visible=false})
  district.add(first)
  const tower=makeTower(),rocket=new T.Group()
+ const [coast]=await flight.catch(e=>{renderer.dispose();throw e})
+ coast.setSky(skyMap.texture,air.cloudLight)
  const booster=makeRocket(),ship=makeStarship()
  rocket.add(booster,ship)
  // Keep the deployed aerodynamic surfaces separate from the catch pins.
@@ -328,16 +332,12 @@ export async function setup(canvas){
    else if(document.body.dataset.play==='explore')glass(w,h,touch,false,true)
  }
  function photo(){
-   // Re-render on demand, without preserving a large colour buffer all flight.
+   // Re-render on demand without preserving a large colour buffer all flight.
    renderer.render(scene,cam)
-   canvas.toBlob(blob=>{
-     if(!blob)return
-     const a=document.createElement('a')
-     a.href=URL.createObjectURL(blob)
-     a.download='SpaceU-Starbase-'+(selected+1)+'-V3-'+Date.now()+'.jpg'
-     a.click()
-     setTimeout(()=>URL.revokeObjectURL(a.href),15000)
-   },'image/jpeg',.959)
+   downloadPhoto(canvas,selected)
  }
- return {frame,renderer,preset,photo,adapt}
+ function upgrade(){
+   return Promise.all([coast.upgrade(),loadCloseups?.().catch(()=>{})])
+ }
+ return {frame,renderer,preset,adapt,upgrade,photo:downloadPhoto?photo:undefined}
 }

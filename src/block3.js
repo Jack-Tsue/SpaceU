@@ -1,15 +1,11 @@
 // Geometry from the supplied Starship Block 3 V4 and Superheavy-V3 models.
 // The full and reduced engine sets share identical mounting transforms.
 import * as T from 'three'
-import * as upperStage from './block3data.js'
-import * as superHeavy from './superheavyData.js'
-const data={...upperStage,...superHeavy}
+import {meshBuffer,closeupsReady} from './graphics.js'
 const cache=new Map()
 function unpack(key){
  if(cache.has(key))return cache.get(key)
- const str=atob(data[key])
- const buf=new ArrayBuffer(str.length),bytes=new Uint8Array(buf)
- for(let j=0;j<bytes.length;j++)bytes[j]=str.charCodeAt(j)
+ const buf=meshBuffer(key),bytes=new Uint8Array(buf)
  const view=new DataView(buf),count=view.getUint16(0,true),scale=view.getUint16(2,true)
  const g=new T.BufferGeometry(),p=new Float32Array(3*count),n=new Float32Array(3*count),c=new Float32Array(3*count),tint=new T.Color()
  for(let i=0,k=4;i<count;i++,k+=12){
@@ -64,7 +60,7 @@ export function powerpacks(rocket,isShip=false){
  }
  let high=false
  rocket.userData.engineDetail=full=>{
-   if(high===full)return
+   if(high===full||full&&!closeupsReady())return
    high=full
    for(const {key,pieces} of banks){
      pieces.geometry=unpack(key+(high?'':'Low'))

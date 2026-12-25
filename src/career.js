@@ -1,3 +1,4 @@
+import {embedded,loadSlot,saveCareer,screenshots} from './platform.js'
 // One independent campaign per flight-assist setting. No server or identity required.
 export const pair=(lang,zh,en)=>lang==='zh'?zh:en
 export const courses=[
@@ -72,24 +73,95 @@ export function fresh(){
 }
 export function openLog(){
  try{
-   const a=JSON.parse(localStorage.getItem(saveKey))
-   if(a?.version===1&&[0,1,2].includes(a.level)&&a.runs?.length===3&&a.runs.every(r=>r.stages?.length===8&&r.stats)&&Array.isArray(a.badges))return a
+   const a=JSON.parse(loadSlot(saveKey))
+   if(a?.version===1&&[0,1,2].includes(a.level)&&a.runs?.length===3&&a.runs.every(r=>r.stages?.length===8&&r.stages.every(v=>Array.isArray(v?.checks))&&r.stats)&&Array.isArray(a.badges)){
+     if(embedded)a.name=''
+     a.lang=['zh','en'].includes(a.lang)?a.lang:''
+     a.badges=a.badges.filter(id=>medals.some(b=>b[0]===id))
+     return a
+   }
  }catch{}
  return fresh()
 }
-export function saveLog(log){
- const attempt=()=>localStorage.setItem(saveKey,JSON.stringify(log))
- try{attempt();return true}catch{
-  // Thumbnails are optional. Prioritize scores when storage is almost full.
-  try{for(let l=0;l<3;l++)for(let i=1;i<=8;i++)localStorage.removeItem(photoKey(l,i));attempt();return true}catch{return false}
- }
+// Player-entered certificate text and photos stay in memory for this session.
+export const saveLog=(log,seat=null)=>saveCareer(log,saveKey,seat)
+export function readSeat(log){
+ try{
+   const a=JSON.parse(loadSlot('spaceu.round.1')),s=a?.s
+   if(!s||s.done||!Number.isInteger(s.stage)||![0,1,2].includes(s.level)||
+      !unlocked(log.runs[s.level],s.stage)||!Number.isFinite(s.t)||s.t<0||s.t>600)return null
+   return a
+ }catch{return null}
 }
-const photoKey=(level,stage)=>'spaceu.img.'+level+'.'+stage
-export function storePhoto(l,n,data){try{if(data)localStorage.setItem(photoKey(l,n),data)}catch{}}
-export function getPhoto(l,n){try{return localStorage.getItem(photoKey(l,n))||''}catch{return ''}}
+export {storePhoto,getPhoto} from './platform.js'
 export const tally=r=>r.stages.reduce((a,s)=>a+s.stars,0)
 export const passed=r=>r.stages.filter(s=>s.stars).length
 export const nextStage=r=>Math.min(8,passed(r)+1)
+// A diploma belongs to the displayed flight log, which may be different from
+// the active one in the archive. Home always offers the highest earned step.
+export const finishes=[
+ ['银质','SILVER','#c9e1ff'],
+ ['金质','GOLD','#ffda88'],
+ ['黑金','BLACK GOLD','#efbb64']
+]
+// The selection, debrief and printed credential use the same three ranks.
+export const ratings=[
+ ['入门','EASY','左右修正，飞控帮你减速','Steer left or right. Auto-braking.','启航飞行员','Flight Cadet'],
+ ['进阶','ADVANCED','自动点火，自己控制推力','Auto ignition. You control thrust.','领航飞行员','Flight Pilot'],
+ ['专家','EXPERT','手动点火，掌控姿态和推力','Manual ignition, steering and thrust.','飞行指挥官','Flight Commander']
+]
+export function flightChoice(log,lang,level){
+ const r=log.runs[level],i=+(lang==='en'),t=(z,e)=>pair(lang,z,e)
+ const stage=r.date?1:nextStage(r)
+ const status=r.date?t('已毕业 · 重飞','Replay'):stage>1?t('续飞 '+two(stage)+' 关','Resume '+two(stage)):t('起飞','Fly')
+ return {stage,status,mode:modesU[level][i],rank:ratings[level][i],controls:ratings[level][2+i],
+   award:finishes[level][i]+t('毕业证',' DIPLOMA'),color:finishes[level][2]}
+}
+export function challenge(log,lang,from){
+ const t=(z,e)=>pair(lang,z,e),zh=lang==='zh'
+ const rank=from??[2,1,0].find(i=>log.runs[i].date)
+ if(rank==null||!log.runs[rank].date)return null
+ const r=log.runs[rank]
+ const carry=from==null&&log.level>rank&&log.runs[log.level].stats.attempts
+ const skipGold=!rank&&log.runs[1].date&&!log.runs[2].date
+ const level=carry?log.level:skipGold?2:Math.min(2,rank+1),next=log.runs[level]
+ const grade=finishes[rank][+!zh],color=finishes[rank][2]
+ if(rank===2){
+   const stage=r.stages.findIndex(s=>s.stars<3)+1
+   return {rank,level,grade,color,stage,kind:stage?'hunt':'share',
+     tease:stage?t('最高难度已通关，来拿满星毕业证！','Expert cleared. Earn a perfect diploma!'):t('八关全三星，最高荣誉已到手。','Three stars on every mission. Top honors.'),
+     label:stage?t('挑战 24 星全满','GO FOR ALL 24 STARS'):t('晒出毕业证','SHARE MY DIPLOMA'),
+     detail:stage?t('第 '+two(stage)+' 关 · 还差 '+(24-tally(r))+' 星','MISSION '+two(stage)+'  /  '+(24-tally(r))+((24-tally(r))===1?' STAR LEFT':' STARS LEFT')):screenshots?t('全屏后截屏分享','Screenshot to share'):t('分享你的满星战绩','Share your perfect run')}
+ }
+ const stage=next.date?1:nextStage(next),started=!!next.stats.attempts&&!next.date
+ const mode=modesU[level][+!zh]
+ const target=finishes[level][+!zh]+t('毕业证',' DIPLOMA')
+ const verb=next.date?t('再战','REPLAY'):started?t('继续','RESUME'):t('挑战','TRY')
+ return {rank,level,stage,grade,color,kind:'promote',
+   tease:next.date?t(target+'已获得，再飞一次？',target+' earned. Fly again?'):t('挑战更高难度，赢取'+target,'Step up for the '+target),
+   label:zh?verb+'「'+mode+'」':verb+' “'+mode+'”',
+   detail:(started?t('第 '+two(stage)+' 关  ·  ','M'+two(stage)+'  /  '):'')+ratings[level][zh?2:3]}
+}
+export function graduationStep(m){
+ if(m.practice||!m.outcome?.won||afterWin(m).stage)return null
+ const {log,lang,level}=m,step=challenge(log,lang,level)
+ if(!step)return null
+ const stars=tally(log.runs[level]),award=flightChoice(log,lang,level).award
+ const claim=pair(lang,'领取'+(stars===24?'满星':'')+award,'Get '+(stars===24?'perfect ':'')+award)
+ return {...step,claim:claim+'   ·   '+stars+'/24 ★'}
+}
+// The last missing star can be on any mission. Never replace a better record.
+export function afterWin(m){
+ const {stage,level,lang}=m,t=(z,e)=>pair(lang,z,e)
+ if(m.outcome?.perfected)return {stage:0,label:t('领取满星毕业证','Get perfect diploma')}
+ if(level===2&&m.hunting){
+   const step=challenge(m.log,lang,level)
+   if(step?.stage===stage)return {stage,label:t('再飞第 '+two(stage)+' 关 · 冲三星','Retry mission '+two(stage)+' for 3 stars')}
+   if(step?.stage)return {stage:step.stage,label:t('追星挑战  ·  第 '+two(step.stage)+' 关','Star hunt  /  Mission '+two(step.stage))}
+   if(step)return {stage:0,label:t('领取满星毕业证','Get perfect diploma')}
+ }
+ return stage===8?{stage:0,label:t('给我颁证','Get diploma')}:{stage:stage+1,label:t('下一关','Next flight')+'   '+two(stage+1)}
+}
 export const marks=r=>Math.round(r.stages.reduce((a,s)=>a+s.score,0)/8)
 export const unlocked=(r,n)=>n>=1&&n<=8&&(n===1||!!r.stages[n-2].stars)
 export const stamp=(d=new Date())=>[d.getFullYear(),two(d.getMonth()+1),two(d.getDate())].join('.')

@@ -1,6 +1,8 @@
+import {launchHint,launchWindow} from './onboarding.js'
+import {ratings,finishes} from './career.js'
 import {engineState} from './engineState.js'
 import {events,missionTime,timecode,coastReadout} from './clock.js'
-import {countAt,total} from './starlink.js'
+import {countAt,total} from './payload.js'
 
 const PI=Math.PI, TAU=PI*2, fg='#fff',soft='#ebf4ff',mint='#90ffda'
 const unit=x=>Math.max(0,Math.min(1,x))
@@ -80,11 +82,16 @@ export function telemetry({c,W,H,cx,m,n,s,u,layout,view,demo,replay,live,post,g,
  }
  function scope(a){
    lens(a)
-   const px=a+g.x*R*.82,pz=y+g.z*R*.82
-   const aimed=Math.hypot(g.x,g.z)<=g.zone
+   // The normal launch scale reaches the edge of the green ring only
+   // at failure. Show the same predicted drift that drives the lesson
+   // arrows, with a soft limit so the dot remains on the dial.
+   const lesson=live&&n===1&&m.lesson
+   const {x,zone}=lesson||g
+   const px=a+x*R*.82,pz=y+g.z*R*.82
+   const aimed=Math.hypot(x,g.z)<=zone
    ring(a,y,R*.64,'#c6def34d',1.1)
-   ring(a,y,R*.82*g.zone,'#66ffce2e')
-   ring(a,y,R*.82*g.zone,'#91ffdbde',1.57)
+   ring(a,y,R*.82*zone,'#66ffce2e')
+   ring(a,y,R*.82*zone,'#91ffdbde',1.57)
    for(let i=0;i<4;i++){
      c.save();c.translate(a,y);c.rotate(i*PI/2)
      line(R*.232,0,R*.85,0,'#e3f0f7b5',1.33)
@@ -92,8 +99,9 @@ export function telemetry({c,W,H,cx,m,n,s,u,layout,view,demo,replay,live,post,g,
      c.restore()
    }
    if(!aimed)line(a,y,px,pz,'#ffffff99',1.9)
-   ring(px,pz,R*.115,'#0b1e3699')
-   ring(px,pz,R*.086,aimed?mint:fg)
+   if(lesson)ring(a,y,R*.82*zone,'#62ffbf',2.15)
+   ring(px,pz,R*(n<=2?.147:.115),'#06152bd9')
+   ring(px,pz,R*(n<=2?.106:.086),n<=2?fg:aimed?mint:fg)
  }
  const speed=v=>[t('速度','Speed'),Math.round(Math.abs(v)*3.6)+' KM/H']
  const altitude=h=>[t('高度','Altitude'),(h/1000).toFixed(1)+' KM']
@@ -160,8 +168,12 @@ export function telemetry({c,W,H,cx,m,n,s,u,layout,view,demo,replay,live,post,g,
  const bw=slim?51:compact?bh+3:67
  const yy=bh/2+(slim?4:compact?2:9)
  const dirty=g.fill>.82&&(n===2||n===6)||g.fill<.16&&(n===1||n===3||n===4||n===8)
+ const pitchHelp=live&&n===2&&!s.level&&!s.done&&s.eventT<0
+ const pitchDir=pitchHelp?(g.cue===t('向右推','Steer right')?1:g.cue===t('向左推','Steer left')?-1:0):0
+ const guided=live&&n===1&&m.lesson&&!s.done
+ const steerDir=guided?m.lesson.dir:pitchDir
  const fade=watch&&!post?bh*1.39:slim?142:compact?151:120
- rect(0,0,W,fade,grad(0,0,0,fade,'#02091494','#03102355','#06122600'))
+ rect(0,0,W,fade,guided?grad(0,0,0,fade,'#020914ac','#03102391','#06122600'):grad(0,0,0,fade,'#02091494','#03102355','#06122600'))
  shadow(3)
  if(!post){
    const align=slim?14:compact?25:18
@@ -169,12 +181,23 @@ export function telemetry({c,W,H,cx,m,n,s,u,layout,view,demo,replay,live,post,g,
    if(!watch){
      const ry=yy+align*.98,capW=slim?87:compact?152:113
      const warming=dirty?'#ffcb91':soft
-     txt(g.bar.toUpperCase()+'  '+Math.round(g.fill*100)+'%',gutter,ry,align*.81,warming,530,'left',capW-8)
+     const grace=guided?launchWindow-(s.t-m.lesson.start):-2
+     const label=grace>0?t('辅助纠偏 ','Assist ')+Math.ceil(grace)+'s':grace>-1?t('现在由你掌舵','You have control'):g.bar.toUpperCase()+'  '+Math.round(g.fill*100)+'%'
+     txt(label,gutter,ry,align*.81,grace>-1?mint:warming,530,'left',capW-8)
      line(gutter+capW,ry,gutter+capW+(slim?61:capW*.74),ry,'#ffffff47',3.5)
-     line(gutter+capW,ry,gutter+capW+(slim?61:capW*.74)*g.fill,ry,warming,3.5)
+     line(gutter+capW,ry,gutter+capW+(slim?61:capW*.74)*(grace>0?grace/launchWindow:g.fill),ry,grace>0?mint:warming,3.5)
    }
    const ax=W-(slim?7:14)-bw/2
+   if(live&&!m.practice&&!watch){
+     const label=N(ratings[s.level]),color=finishes[s.level][2]
+     const w=slim?93:compact?157:119,h=slim?34:compact?57:40
+     const u=ax-bw*1.5-w-(slim?5:10)
+     rect(u,yy-h/2,w,h,'#03152a9e',2,color+'a0',1.1)
+     mid(label+'  ↗',u+w/2,yy,slim?14:compact?24:16,color,650,w-12)
+     hit('difficulty',t('切换难度','Change difficulty')+' · '+label,u,yy-bh/2,w,bh)
+   }
    function tool(id,label,i,draw){
+     if(m.attract)return
      const tx=ax-bw*i
      hit(id,label,tx-bw/2,yy-bh*.5,bw,bh)
      c.save();c.translate(tx,yy)
@@ -194,11 +217,22 @@ export function telemetry({c,W,H,cx,m,n,s,u,layout,view,demo,replay,live,post,g,
    if(drop)tool('fast',t('切换速度','Toggle speed'),2,()=>mid(m.fast?'3×':'1×',0,1,17,fg,600))
  }
  if(!watch||post){
+   const tip=guided&&s.lit?launchHint(s,m.lesson,u,t,touch):pitchHelp?{
+     dir:pitchDir,
+     prompt:ready?(touch?t('现在点「分离」！','Tap Separate now!'):t('按空格分离！','Press Space now!')):
+       pitchDir===1?(touch?t('轻点右侧  →','Tap right  →'):t('轻按 D  →','Tap D  →')):
+       pitchDir===-1?(touch?t('←  轻点左侧','←  Tap left'):t('←  轻按 A','←  Tap A')):
+       s.t<2?t('向右转弯，跟上目标角度','Pitch right with the target'):t('松手，稳住姿态','Release to hold steady'),
+     detail:ready?(s.fireDown?g.advice:t('已对准，抓住分离窗口','Aligned · staging window open')):
+       s.track<.65&&s.early<=s.t?t('跟随目标角度，保持低动压','Track the target and keep load low'):g.advice
+   }:null
    const stable=live&&!u.x&&!u.z&&g.cue===t('松手，保持姿态','Release · hold steady')
-   const prompt=post||s.done?(s.done==='win'?N(course,4):t('任务中断','Flight ended')):stable?t('姿态稳定','Hold steady'):g.cue
-   const detail=post||s.done?'':g.advice
-   const mw=slim?W-26:W*.41,sz=slim?21:compact?31:24,ay=slim?75:compact?44:33
-   mid(prompt,cx,ay,sz,ready&&!post?mint:fg,650,mw)
+   const prompt=tip?tip.prompt:post||s.done?(s.done==='win'?N(course,4):t('任务中断','Flight ended')):stable?t('姿态稳定','Hold steady'):g.cue
+   const detail=tip?tip.detail:post||s.done?'':g.advice
+   const mw=slim?W-26:W*.41,sz=slim?21:compact?31:24,ay=slim?(tip?65:75):compact?44:33
+   const cueInk=tip?tip.dir?'#ffdb99':mint:ready&&!post?mint:fg
+   if(tip)shadow(5)
+   mid(prompt,cx,ay,sz,cueInk,650,mw)
    if(detail)mid(detail,cx,ay+sz*1.16,sz*(slim?.714:.7),soft,500,mw)
  }
  shadow()
@@ -207,9 +241,27 @@ export function telemetry({c,W,H,cx,m,n,s,u,layout,view,demo,replay,live,post,g,
  const ox=pad.active?pad.x-port.left:slim?83:compact?143:119
  const oy=pad.active?pad.y-port.top:base
  const dual=has('WS'),r=steer*1.37,back='#07192866'
- if(live&&n===1&&m.age<4&&!pad.active&&!m.steered){
-   c.save();c.globalAlpha=unit((4-m.age)*1.6);shadow(4)
-   mid(t('按住拖动','Drag to steer'),ox,oy-r*1.23,r*.246,fg,600,r*2.7)
+ const remaining=m.lesson?launchWindow-(s.t-m.lesson.start):4-m.age
+ if(steerDir){
+   // Indicate which SIDE of the flight view accepts the tap. The small
+   // analog stick remains available as an alternative for fine corrections.
+   const sign=steerDir,q=port.q,span=Math.min(W*.16,90/q)
+   c.save()
+   c.translate(sign===1?W:0,H*.442);c.scale(-sign,1)
+   c.globalAlpha=.88+.1*Math.cos(s.t*7)
+   const glow=c.createRadialGradient(0,0,0,0,0,span)
+   glow.addColorStop(0,'#132137aa');glow.addColorStop(.5,'#17233442');glow.addColorStop(1,'#15272d00')
+   rect(0,-span,span,2*span,glow)
+   shadow(5)
+   for(let j=0;j<2;j++){
+     const x=(19+9*j)/q
+     path([x,-8/q,x-7/q,0,x,8/q],j?'#ffe0a2aa':'#fff0d4',2.4/q)
+   }
+   c.restore()
+ }
+ if(!guided&&live&&n===1&&remaining>0&&!pad.active&&!m.steered){
+   c.save();c.globalAlpha=unit(remaining*1.6);shadow(4)
+   mid(t('左右滑动','Slide to steer'),ox,oy-r*1.23,r*.246,fg,600,r*2.7)
    c.restore()
  }
  const knob=(a,b,q,active)=>{
@@ -224,13 +276,19 @@ export function telemetry({c,W,H,cx,m,n,s,u,layout,view,demo,replay,live,post,g,
  ring(0,0,steer,'#ffffff51',r*.016)
  for(let i=0;i<4;i++){
    if(i%2===0||dual){
-     path([r*.786,-.124*r,r*.909,0,r*.786,.124*r],'#ffffffde',.044*r)
+     const guide=steerDir===(i===0?1:-1)
+     path([r*.786,-.124*r,r*.909,0,r*.786,.124*r],guide?'#ffdb99':'#ffffffde',guide?.075*r:.044*r)
      line(.44*r,0,.657*r,0,'#ffffff8f',.017*r)
    }
    c.rotate(PI/2)
  }
  const vx=pad.active?pad.dx:u.x,vz=pad.active?pad.dy:u.z
  knob(vx*steer,(dual?vz:0)*steer,r*.36,pad.active||vx||vz)
+ if(m.attract&&vx){
+   const dot=Math.max(7/port.q,r*.15)
+   ring(vx*steer,0,dot+1.75/port.q,'#00162891')
+   ring(vx*steer,0,dot,fg)
+ }
  c.restore()
  if(has('↑↓')){
    const a=right,b=base,r=tw*.36,l=th*.493-r

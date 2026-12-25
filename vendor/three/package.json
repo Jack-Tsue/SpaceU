@@ -1,0 +1,1 @@
+{"type":"module","version":"0.180.0","name":"three","exports":{".":"./build/three.module.min.js","./addons/*":"./examples/jsm/*"}}

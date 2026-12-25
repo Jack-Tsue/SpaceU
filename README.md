@@ -4,6 +4,26 @@
 
 [![SpaceU 游戏预览，助推器、星舰猛禽发动机、星链部署和手机操控画面](./docs/SpaceU-Preview.jpg)](./docs/SpaceU-Preview.jpg)
 
+## 一次开发，生成三个版本
+
+[自动构建记录](https://github.com/Jack-Tsue/SpaceU/actions/workflows/ci.yml) · [开发与发布说明](docs/RELEASE.md) · [Steam 打包与演练](tools/steam/README.md)
+
+共用 `src/` 中的游戏逻辑。运行 `npm ci --ignore-scripts --no-audit --no-fund` 和 `npm run check:all` 即可生成 Web、TapTap 和 Windows x64 候选包，并离线演练 SteamPipe。GitHub Actions 从同一提交生成三个版本，主分支通过验收后核对并部署 TapTap。Steam 当前仅打包演练。
+
+## 共享版本与通关进阶
+
+首次进入即可选择难度，也可按 1、2、3 选择。TapTap 试玩时由系统演示，接手后在起飞教学中点选一档即可开飞，选择期间不计时。续飞会保留原来的难度和飞行状态。点右上角的难度或打开暂停页都能换档。选择其他档会退出当前飞行，三档已获得的成绩和证书分别保留。
+
+| 难度 | 操作 | 毕业证 |
+| --- | --- | --- |
+| 1　有手就行 | 左右修正，飞控辅助减速 | 银质 · 启航飞行员，发射场照片和飞行票根 |
+| 2　看我操作 | 自动点火，手动控制推力 | 金质 · 领航飞行员，飞翼和月桂 |
+| 3　我就是飞控 | 手动点火，控制姿态和推力 | 黑金 · 飞行指挥官，双级火箭和星级仪表 |
+
+通过八关后可先领证，也可直接挑战更高难度。下一档已有进度时会从未通过的关卡继续。专家档会引导补齐缺星关卡。各档集齐 24 星即可获得满星特别版。Web 版支持保存 PNG，TapTap 版可隐藏界面后截屏，轻点画面恢复操作。
+
+[竖屏开局](./release/previews/SpaceU-Tutorial.png) · [横屏开局](./release/previews/SpaceU-Tutorial-Landscape.png) · [通关进阶](./release/previews/SpaceU-Graduation.png) · [中文毕业证预览](./release/previews/SpaceU-Diplomas-zh.png) · [English diplomas](./release/previews/SpaceU-Diplomas-en.png) · [多平台构建与发布](./docs/RELEASE.md)
+
 ## 第 16 飞与近景观察
 
 首页的「热分离」直接进入双机位慢放，两个画面来自同一场景的外部跟拍和舰载相机。手机竖屏上下排列。按 C 或点机位按钮切换。首页「星链部署」可查看整个 24 颗卫星的部署过程，按空格暂停或继续，C 切换跟拍、舱口或队列远景。两处都不需要先解锁关卡，不影响成绩。进入「自由视角」可拖动和缩放模型，检查隔热瓦、单颗星链 V3 的正反面，或点 3 查看三片栅格舵并演示偏转。
@@ -47,7 +67,7 @@
 
 Select Hot Staging on the title screen for two synchronized feeds. Select Starlink Deploy to watch all 24 flat-packed satellites exit in sequence. Space pauses the deployment. C changes the camera. Explore offers twelve viewpoints, including individual heat tiles, the stowed satellite, and movable grid fins. In view 4 use C or the engine switch to compare the 33 booster engines with the six ship engines.
 
-Open dist/index.html in a recent WebGL 2 browser with hardware acceleration. Select EN at the top right. Choose a difficulty, open the flight plan and watch a demo or take control. Go from liftoff through staging, boostback and booster catch. Switch to the ship for deployment, reentry, the belly flop and the final flip and catch.
+Open dist/index.html in a recent WebGL 2 browser with hardware acceleration. Select EN at the top right. Choose a difficulty by tapping a flight patch or pressing 1, 2 or 3. Open the flight plan and watch a demo or take control. Go from liftoff through staging, boostback and booster catch. Switch to the ship for deployment, reentry, the belly flop and the final flip and catch. Clear all eight to claim your silver, gold or black gold diploma. Take on the next difficulty from the results or diploma screen. At Expert, fly the missions with missing stars to earn all 24.
 
 Use A/D to steer, W/S for fore/aft or bank, ↑/↓ for throttle or drag, and Space for the current action. Release between presses. Touch down in the left pad to set its origin. Slide the right throttle or tap its ends. Press the highlighted action button on cue. On the hardest setting, ignite before attempting the last flip. C changes the camera, Esc pauses or goes back, R restarts. Toggle sound with M or the speaker on the home and pause screens. Web Audio starts on the first interaction and follows the engines, airspeed and stage events. Explore the launch site with V, keys 1–9 and P for a snapshot.
 
@@ -70,7 +90,7 @@ Earn one star to advance and two more for optional targets. Each difficulty has 
 
 ## 开发与复现
 
-Node.js 22.14 或更新版。运行 npm install、npm test、npm run build。压缩高程与裁切后的照片都已随包提供，构建无需再次访问地理数据源。产物 dist/index.html 可直接打开，亦可放入静态站点。Three.js 0.180.0 的 MIT 许可已包含在游戏内。
+推荐 Node.js 24。运行 `npm ci --ignore-scripts` 和 `npm run ci`。只构建网页可运行 `npm run build:web`。压缩高程与裁切后的照片都已随包提供，构建无需再次访问地理数据源。产物 dist/index.html 可直接打开，亦可放入静态站点。Three.js 0.180.0 的 MIT 许可已包含在游戏内。
 
 - src/flight.js 与 src/missions.js 以 120 Hz 更新飞行状态、目标和判定。src/game.js 管理输入和页面切换，src/ui.js 绘制两种布局，src/career.js 负责进度，src/diploma.js 负责证书。
 - src/viewport.js、src/controls.js、src/mobileDeck.js 处理安全区域、触控输入与手机菜单。src/glass.js、src/instruments.js 处理玻璃和仪表。src/engineState.js 与 src/fx.js 控制分阶段喷焰。

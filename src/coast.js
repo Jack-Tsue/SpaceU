@@ -1,6 +1,8 @@
 import {habitat} from './marsh.js'
 import {waterVS,waterFragment,makeSpectrum} from './ocean.js'
 import * as T from 'three'
+import {axes} from './axes.js'
+import {loadTexture,upgradeMaps} from './graphics.js'
 
 // Y is height in metres relative to launch mount datum. The shore and islands
 // come from a common elevation field so the sea cuts the actual terrain mesh.
@@ -10,7 +12,7 @@ function smooth(lo,hi,x){
  const t=max(0,min(1,(x-lo)/(hi-lo)))
  return t*t*(3-2*t)
 }
-import {unpack,tide,curvature,relief} from './survey.js'
+import {unpack,endSurvey,tide,curvature,relief} from './survey.js'
 export {relief}
 function generator(s){return ()=>((s=Math.imul(1664525,s)+1013904223>>>0)/4294967296)}
 const rand=generator(4077)
@@ -34,26 +36,23 @@ function grainMap(){
  tex.magFilter=T.LinearFilter;tex.minFilter=T.LinearMipmapLinearFilter
  return tex
 }
-function knots(lod){
- const a=[0]
- for(let x=0;x<31000;){
-   x+=lod*(x<260?2.75:x<970?4.5:x<1760?10:x<3400?24:Math.max(32,x*.036))
-   a.push(x)
- }
- return [...a.slice(1).reverse().map(x=>-x),...a]
-}
-function grid(axis,water,zAxis=axis){
+function grid(axis,water,zAxis,depths,region){
  const side=axis.length,rows=zAxis.length,count=side*rows,p=new Float32Array(3*count),data=new Float32Array(3*count),indices=new Uint32Array(6*(side-1)*(rows-1))
  let k=0,f=0
  for(const z of zAxis)for(const x of axis){
-   const [surveyY,beach,cover,clearing]=relief(x,z),level=tide+curvature(x,z)
-   // The edge of the lidar tile can be a discontinuity of over a metre
-   // at sea level. Blend a narrow, smooth foreshore across that step.
-   const beachBlend=1-smooth(7,19,Math.abs(beach))
-   const slope=.044+beach*.029+.051*n(z*.045,x*.05)+.013*n(z*.29,x*.21)
-   const h=mix(surveyY,level+slope,beachBlend)
-   p[k*3]=x;p[k*3+1]=water?level:h;p[k*3+2]=z
-   data[k*3]=beach;data[k*3+1]=water?level-h:cover;data[k*3+2]=clearing
+   const level=tide+curvature(x,z)
+   const [surveyY,beach,cover,clearing]=water?[0,region[k*3],0,region[k*3+2]]:relief(x,z)
+   if(!water){
+     // The edge of the lidar tile can be a discontinuity of over a metre
+     // at sea level. Blend a narrow, smooth foreshore across that step.
+     const beachBlend=1-smooth(7,19,Math.abs(beach))
+     const slope=.044+beach*.029+.051*n(z*.045,x*.05)+.013*n(z*.29,x*.21)
+     const h=mix(surveyY,level+slope,beachBlend)
+     depths[k]=level-h
+     p[k*3+1]=h
+   }else p[k*3+1]=level
+   p[k*3]=x;p[k*3+2]=z
+   data[k*3]=beach;data[k*3+1]=water?depths[k]:cover;data[k*3+2]=clearing
    if(k%side&&k>=side){
      const j=k-side-1
      if(!water||max(data[3*j+1],data[3*k+1],data[3*(k-1)+1],data[3*(j+1)+1])>(beach<26?-.35:-.08)){
@@ -302,17 +301,23 @@ function fabrication(parent,at){
 function partition(parent,mesh){
  const g=mesh.geometry,src=g.index.array,p=g.attributes.position.array
  const side=g.userData.columns,rows=g.userData.rows,n=8,stride=Math.ceil((side-1)/n),zStride=Math.ceil((rows-1)/n)
- const bins=Array.from({length:n*n},()=>[])
+ // One exact-sized index slab per surface. Prefix sums preserve each
+ // patch's triangle order and avoid millions of boxed integers on startup.
+ const offsets=new Uint32Array(n*n+1),slot=j=>floor(j%side/stride)+n*floor(j/side/zStride)
+ for(let k=0;k<src.length;k+=6)offsets[slot(src[k])+1]+=6
+ for(let i=1;i<offsets.length;i++)offsets[i]+=offsets[i-1]
+ const write=offsets.slice(),slab=new Uint32Array(src.length)
  for(let k=0;k<src.length;k+=6){
-   const j=src[k],i=floor(j%side/stride)+n*floor(j/side/zStride)
-   bins[i].push(src[k],src[k+1],src[k+2],src[k+3],src[k+4],src[k+5])
+   const i=slot(src[k]),start=write[i]
+   for(let a=0;a<6;a++)slab[start+a]=src[k+a]
+   write[i]+=6
  }
- for(let k=0;k<bins.length;k++){
-   const ids=bins[k]
+ for(let k=0;k<n*n;k++){
+   const ids=slab.subarray(offsets[k],offsets[k+1])
    if(!ids.length)continue
    const sub=new T.BufferGeometry()
    for(const key in g.attributes)sub.setAttribute(key,g.attributes[key])
-   sub.setIndex(new T.BufferAttribute(new Uint32Array(ids),1))
+   sub.setIndex(new T.BufferAttribute(ids,1))
    const x0=k%n*stride,z0=floor(k/n)*zStride,x1=min(side-1,x0+stride),z1=min(rows-1,z0+zStride)
    const lo=new T.Vector3(p[3*x0],-210,p[3*z0*side+2]),hi=new T.Vector3(p[3*x1],23,p[3*z1*side+2])
    if(Math.max(Math.abs(lo.x),Math.abs(hi.x),Math.abs(lo.z),Math.abs(hi.z))<5000)lo.y=-18
@@ -323,30 +328,26 @@ function partition(parent,mesh){
    parent.add(tile)
  }
 }
-export async function makeCoast(scene,sunDir,horizon,small=false){
- const parent=new T.Group();parent.name='Barrier coast / tidal flats';scene.add(parent)
- const [aerial,pad,sat,iss]=await Promise.all(['@noaa.jpg@','@detail.jpg@','@space.jpg@','@iss.jpg@'].map(async source=>{
+export function loadCoast(small){
+ const images=['@noaa.jpg@','@detail.jpg@','@space.jpg@','@iss.jpg@']
+ return Promise.all([...images.map(async source=>{
    if(typeof document==='undefined')return new T.Texture()
-   const photo=await new T.TextureLoader().loadAsync(source)
+   const photo=await loadTexture(source)
    photo.flipY=false;photo.colorSpace=T.SRGBColorSpace
    photo.anisotropy=small?4:12;photo.needsUpdate=true
    return photo
- }))
- await unpack()
+ }),unpack(small)])
+}
+export async function makeCoast(scene,sunDir,horizon,small=false,pending=loadCoast(small)){
+ const parent=new T.Group();parent.name='Barrier coast / tidal flats';scene.add(parent)
+ const [aerial,pad,sat,iss]=await pending
+ const upgrade=()=>upgradeMaps?.([aerial,pad,sat,iss])
  const uniforms={aerial:{value:aerial},pad:{value:pad},sat:{value:sat},iss:{value:iss},localEye:{value:new T.Vector3(-6,86,5)},sunlight:{value:sunDir},horizon:{value:horizon},grain:{value:grainMap()},uSeconds:{value:0},spectrum:{value:makeSpectrum()},cloudLight:{value:null},skyCapture:{value:null},hasSky:{value:false}}
- const axis=knots(small?1.98:1.155)
- // More samples across the narrow band of moving breakers. Keep the
- // inland grid identical to the dry terrain at the edge of tidal pools.
- const beachGrid=[]
- for(let i=0;i<axis.length;i++){
-   const x=axis[i],step=axis[i+1]-x
-   beachGrid.push(x)
-   if(x>680&&x<1190){
-     const parts=x<1020?4:2
-     for(let j=1;j<parts;j++)beachGrid.push(x+j*step/parts)
-   }
- }
- const land=grid(beachGrid,false,axis),sea=grid(beachGrid,true,axis)
+ const {axis,beachGrid}=axes(small)
+ // Sample the ground only once. Preserve the pre-rounding depth for breakers.
+ const depths=new Float32Array(beachGrid.length*axis.length)
+ const land=grid(beachGrid,false,axis,depths),sea=grid(beachGrid,true,axis,depths,land.attributes.region.array)
+ endSurvey()
  const ground=new T.Mesh(land,new T.ShaderMaterial({lights:true,uniforms:{...T.UniformsUtils.clone(T.UniformsLib.lights),...uniforms},vertexShader:terrainVS,fragmentShader:terrainFS}))
  ground.receiveShadow=true
  ground.name='Tidal flats, sand bars and dunes'
@@ -358,5 +359,5 @@ export async function makeCoast(scene,sunDir,horizon,small=false){
  const height=surface(beachGrid,land,axis)
  habitat(parent,height,small,aerial,uniforms,airCode)
  fabrication(parent,height)
- return {setSky(tex,shade){uniforms.cloudLight.value=shade;uniforms.skyCapture.value=tex;uniforms.hasSky.value=true},update(time,cam){uniforms.uSeconds.value=time;if(cam)parent.worldToLocal(uniforms.localEye.value.copy(cam.position))},ground,ocean}
+ return {upgrade,setSky(tex,shade){uniforms.cloudLight.value=shade;uniforms.skyCapture.value=tex;uniforms.hasSky.value=true},update(time,cam){uniforms.uSeconds.value=time;if(cam)parent.worldToLocal(uniforms.localEye.value.copy(cam.position))},ground,ocean}
 }

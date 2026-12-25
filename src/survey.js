@@ -1,3 +1,5 @@
+import {readCorners} from './graphics.js'
+export {unpack,endSurvey} from './graphics.js'
 import {tiles,shore} from './surveyData.js'
 import {sitePolygons} from './site.js'
 const {min,max,abs,cos,sin,floor}=Math
@@ -6,27 +8,12 @@ const bound=x=>min(1,max(0,x))
 function smooth(lo,hi,x){const t=bound((x-lo)/(hi-lo));return t*t*(3-2*t)}
 export const tide=-2.415
 export const curvature=(x,z)=>-(x*x+z*z)/12742000
-const raw=[]
-export async function unpack(){
- if(raw.length)return
- const arr=await Promise.all(tiles.map(async t=>{
-  const s=atob(t.data),z=new Uint8Array(s.length)
-  for(let i=0;i<s.length;i++)z[i]=s.charCodeAt(i)
-  const stream=new Blob([z]).stream().pipeThrough(new DecompressionStream('deflate'))
-  const out=new Uint8Array(await new Response(stream).arrayBuffer())
-  if(out.length!==t.nx*t.nz)throw new Error('地形数据不完整')
-  for(let j=0;j<out.length;j+=t.nx)for(let i=j+1;i<j+t.nx;i++)out[i]+=out[i-1]
-  return out
- }))
- raw.push(...arr)
-}
+// Reuse one four-byte buffer. Uint8Array also restores packed deltas modulo 256.
+const corners=new Uint8Array(4)
 function sample(k,x,z){
- const {x0,z0,nx,nz,dx}=tiles[k],a=raw[k]
- const u=(x-x0)/dx,v=(z-z0)/dx,i=floor(u),j=floor(v),off=i+j*nx
- if(i<0||j<0||i>=nx-1||j>=nz-1)return NaN
- const A=a[off],B=a[off+1],C=a[off+nx],D=a[off+nx+1]
- if(!(A&&B&&C&&D))return NaN
- return (mix(mix(A,B,u-i),mix(C,D,u-i),v-j)-24)*.05
+ const {x0,z0,dx}=tiles[k],u=(x-x0)/dx,v=(z-z0)/dx,i=floor(u),j=floor(v)
+ if(!readCorners(k,i,j,corners))return NaN
+ return (mix(mix(corners[0],corners[1],u-i),mix(corners[2],corners[3],u-i),v-j)-24)*.05
 }
 const ca=cos(.078),sa=sin(.078)
 export function measured(x,z){

@@ -1,31 +1,36 @@
 // All input devices feed the same fixed-step simulation. Pointer positions
 // are sampled in CSS pixels; the UI receives virtual canvas coordinates.
+import {embedded,haptic,host,loadSlot,storeSlots} from './platform.js'
 import {guide} from './missions.js'
+import {firstFlight} from './onboarding.js'
 
+const horizontal=code=>code==='KeyA'||code==='KeyD'||code==='ArrowLeft'||code==='ArrowRight'
 const feedbackKey='spaceu.feedback.1'
 const clamp=x=>Math.max(-1,Math.min(1,x))
 const idle=()=>({active:false,x:0,y:0,radius:0,dx:0,dy:0,gasActive:false,gas:0})
 export function createControls(m){
  const pad=m.pad=idle()
+ const lesson=firstFlight(m)
  const held=new Map(),bounds=new WeakMap(),keys=new Set(),taps=new Set()
+ let impulse=0,pulses=0
  let steerX=0,steerZ=0,shortThrottle=0,lastCue='',lastCheck=-1
- m.canVibrate=typeof navigator.vibrate==='function'
+ m.canVibrate=embedded||typeof navigator.vibrate==='function'
  m.haptics=m.canVibrate
- try{if(localStorage.getItem(feedbackKey)==='off')m.haptics=false}catch{}
+ if(loadSlot(feedbackKey)==='off')m.haptics=false
 
  function vibrate(pattern){
    if(!m.touch||!m.canVibrate||!m.haptics||document.hidden)return
-   try{navigator.vibrate(pattern)}catch{}
+   haptic(pattern)
  }
  function toggle(){
    if(!m.canVibrate)return
    m.haptics=!m.haptics
-   try{localStorage.setItem(feedbackKey,m.haptics?'on':'off')}catch{}
+   storeSlots({[feedbackKey]:m.haptics?'on':'off'})
    if(m.haptics)vibrate(12)
    else silence()
  }
  function silence(){
-   if(m.canVibrate&&m.touch)try{navigator.vibrate(0)}catch{}
+   if(m.canVibrate&&m.touch)haptic(0)
  }
  function hint(s){
    if(!m.haptics||!m.touch||s.done||s.eventT>=0||s.fireDown||s.t-lastCheck<1/30)return
@@ -38,6 +43,10 @@ export function createControls(m){
    const span=h.radius*h.q
    const x=(e.clientX-h.startX)/span,y=h.dual?(e.clientY-h.startY)/span:0
    const length=Math.hypot(x,y),limit=Math.max(1,length)
+   // A resting thumb can wander a few CSS pixels on a small screen.
+   // Keep that contact a tap; once dragging, retain the fine analog range.
+   if((m.lesson||m.stage===2)&&!h.dragged&&(length<=.09||length*span<4))return
+   if(length>.09){h.dragged=true;m.steered=true;pulses=0}
    pad.dx=x/limit;pad.dy=y/limit
    // Small drags are deliberately precise. Suppress incidental cross-axis
    // drift around the cardinal axes, and keep full authority on diagonals.
@@ -60,7 +69,7 @@ export function createControls(m){
  }
  function down(e){
    const el=e.currentTarget,box=bounds.get(el)
-   if(m.screen!=='play'||e.button>0||!box||el.dataset.screen!=='play')return
+   if(!host.human||!host.running||m.screen!=='play'||e.button>0||!box||el.dataset.screen!=='play')return
    e.preventDefault()
    const {id,q,b}=box
    if(held.has(e.pointerId))return
@@ -68,14 +77,15 @@ export function createControls(m){
    for(const item of held.values())if(item.id===id)return
    const h={id,el,q,used:false}
    if(id==='stick'){
-     m.steered=true;h.radius=b.radius||Math.max(1,Math.min(b.w,b.h)*.36)
-     h.dual=b.dual!==false;h.startX=e.clientX;h.startY=e.clientY
+     h.radius=b.radius||Math.max(1,Math.min(b.w,b.h)*.36)
+     h.stamp=performance.now();h.dual=b.dual!==false;h.startX=e.clientX;h.startY=e.clientY
      Object.assign(pad,{active:true,x:e.clientX/q,y:e.clientY/q,radius:h.radius})
    }else if(id==='throttle'){
      h.top=b.y*q;h.height=Math.max(1,b.h*q);pad.gasActive=true
      shortThrottle=0
    }else{
      h.key=id.slice(3)
+     if(horizontal(h.key))pulses=0
      if(h.key==='Space')vibrate(9)
    }
    held.set(e.pointerId,h)
@@ -93,6 +103,7 @@ export function createControls(m){
      if(h.id==='throttle')shortThrottle=pad.gas
    }
    if(h.id==='stick'){
+     if(normal&&!h.dragged&&performance.now()-h.stamp<320&&(m.stage===1||m.stage===2))kick(h.startX)
      steerX=steerZ=0
      Object.assign(pad,{active:false,x:0,y:0,radius:0,dx:0,dy:0})
    }else if(h.id==='throttle'){pad.gas=0;pad.gasActive=false}
@@ -102,6 +113,7 @@ export function createControls(m){
    if(held.get(e.pointerId)?.el===e.currentTarget)release(e.pointerId,e.type==='pointerup')
  }
  function bind(el){
+   for(const type of ['dragstart','contextmenu','selectstart'])el.addEventListener(type,e=>e.preventDefault())
    el.addEventListener('pointerdown',down)
    el.addEventListener('pointermove',move)
    for(const name of ['pointerup','pointercancel','lostpointercapture'])el.addEventListener(name,end)
@@ -115,8 +127,17 @@ export function createControls(m){
  }
  function reset(){
    for(const id of held.keys())release(id)
-   keys.clear();taps.clear();shortThrottle=0;lastCue='';lastCheck=-1
+   keys.clear();taps.clear();shortThrottle=pulses=impulse=0;lastCue='';lastCheck=-1
    steerX=steerZ=0;Object.assign(pad,idle())
+ }
+ // Taps on either half of the flight image give one short trim input.
+ // This is also the exact action replayed for an iframe takeover tap.
+ function kick(x,port=m.port){
+   if(!port||!host.human||m.screen!=='play'||![1,2].includes(m.stage))return
+   impulse=x<port.left*port.q+port.width*.5?-1:1
+   // Match each pitch tap to ~3.6 degrees. Longer launch taps brake
+   // a strong drift only while the player commands the indicated direction.
+   pulses=m.stage===2?32:m.lesson?.dir===impulse?(Math.abs(m.lesson.x)>.4?44:35):19
  }
  function read(){
    const codes=new Set([...keys,...taps])
@@ -134,11 +155,13 @@ export function createControls(m){
    const pending=taps.has('Space')
    taps.clear();shortThrottle=0
    if(repress&&pending)taps.add('Space')
-   return {x:key('KeyD','ArrowRight')-key('KeyA','ArrowLeft')||steerX,
+   const trim=pulses>0?impulse:0
+   if(pulses>0)pulses--
+   return {x:key('KeyD','ArrowRight')-key('KeyA','ArrowLeft')||steerX||trim,
      z:key('KeyS')-key('KeyW')||steerZ,gas,fire:fire&&!repress}
  }
- return {bind,forget,position,reset,read,toggle,hint,silence,
-   keyDown(code){keys.add(code);taps.add(code)},
+ return {...lesson,bind,kick,forget,position,reset,read,toggle,hint,silence,
+   keyDown(code){if(horizontal(code))pulses=0;keys.add(code);taps.add(code)},
    keyUp(code){keys.delete(code)},
    complete(won){vibrate(won?[16,48,22]:38)}}
 }

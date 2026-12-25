@@ -1,7 +1,7 @@
 // SpaceU's eight arcade segments use simulated time and metres. The long
 // coasts are abridged. State stays flat so rewind can restore a single frame.
 import {ascentTime,missionTime,coastReadout} from './clock.js'
-import {duration,countAt,total} from './starlink.js'
+import {duration,countAt,total} from './payload.js'
 import {dt,clip,initial,modes,step as catchStep,measures,lesson} from './flight.js'
 export {dt}
 const {sin,cos,abs,hypot,exp,PI,max,min,round}=Math
@@ -118,12 +118,12 @@ function separation(s,u,press){
   s.rot=clip(s.rot,0,1.48)
   s.err=abs(s.rot/rad-s.target)
   const pressure=.32+.53*exp(-((q-.48)**2)/.056)
-  s.pressure=pressure*(1-s.bonus*.03)*(.95+.28*u.gas)+s.err*(.012+.004*l)
+  s.pressure=pressure*(1-s.bonus*.03)*(.95+.28*u.gas)+s.err*(l?.012+.004*l:.009)
   s.peak=max(s.peak,s.pressure)
   s.heat=clip(s.pressure)
   if(s.pressure>=1)fail(s,'pressure')
   else if(s.track>1.055)fail(s,'window')
-  else if(press&&openStage(s))release(s)
+  else if(openStage(s)&&(press||(!l&&s.early>s.t+.65)))release(s)
   else if(press)s.early=s.t+.92
 }
 function turn(s,u,press){
@@ -356,10 +356,10 @@ export function brief(stage,level,lang='zh'){
   const ignite=level===2&&space('点火','Ignite')
   switch(stage){
     case 1:return desc(
-      (level===2?t('先点火。','Ignite first. '):'')+t('顶住侧风，轻推反向修正，留在发射走廊内。','Use small corrections against the crosswind. Stay inside the launch corridor.'),
+      (level===2?t('先点火。','Ignite first. '):'')+t('控制机身姿态，顶住侧风，留在发射走廊内。','Steer against the crosswind to stay in the launch corridor.'),
       [xx,zz,gas,ignite],t('升至 1,380 米','Climb to 1,380 m'),t('全程偏差 ≤ 6 米','Stay within 6 m'),t('剩余燃料 ≥ 35%','Save 35% of fuel'))
     case 2:return desc(
-      t('跟着目标角度向右倾转。动压不能超限，窗口变绿时分离。','Pitch right to follow the target angle. Keep pressure low and stage on green.'),
+      t('向右微调，跟上目标角度。稳住白点，分离键变绿时按下。','Pitch right to follow the target angle. Keep pressure low and stage on green.'),
       [pitch,gas,space('热分离','Separate')],t('在窗口内分离','Stage on time'),t('分离偏差 ≤ 3°','Stage within 3°'),t('峰值动压 < 88%','Peak load < 88%'))
     case 3:return desc(
       t('向右翻转至 180°，提前松手刹停。点火反推，落点接近零时关机。','Turn right to 180°. Release early to stop the spin. Burn back, then cut near zero.'),
@@ -394,7 +394,7 @@ function diagnosis(s,t){
     case 'tower':return s.stage===1?t('离塔前向左顶住侧风。','Push left against the gust before clearing the tower.'):t('靠近塔架前先反向修正，刹住横移。','Countersteer earlier to avoid the tower.')
     case 'offcourse':return t('偏离航线。跟随靶心方向轻推，不要一直压满。','Off course. Tap toward the center instead of holding full tilt.')
     case 'window':return s.stage===2?t('角度对准后，在绿色窗口内按下分离。','Match the pitch and separate in the green window.'):s.stage===3?t('翻转后及时反推，落点归零时立刻关机。','Burn after the turn. Cut as the miss distance hits zero.'):t('时间耗尽。关机后转到 77°，及时释放卫星。','Out of time. Pitch to 77° after cutoff and deploy promptly.')
-    case 'pressure':return t('别让动压到 100%。顺着目标角度小幅调整。','Stay below 100% load. Follow the pitch target with small taps.')
+    case 'pressure':return t('动压超限。起飞后向右微调，跟上目标角度。','Stay below 100% load. Follow the pitch target with small taps.')
     case 'spin':return s.stage===8?t('接近直立前提前松手，让翻转惯性消退。','Release before vertical so the spin can settle.'):t('接近 180° 前松手，偏过头就反向轻推。','Release before 180° and countersteer if needed.')
     case 'orbit':return t('先把俯仰调到 90°，再于 7,800 m/s 附近关机。','Aim for 90° first. Cut thrust near 7,800 m/s.')
     case 'heat':return t('热盾过热。追随目标角度，让误差回到绿色范围。','Shield overheated. Keep the angle error inside the green zone.')
@@ -479,7 +479,7 @@ export function guide(s,lang='zh',demo=null){
     case 2:{
       const delta=a-s.target
       const eta=(.87-s.track)*14.6/(.45+.68*s.power)
-      x=delta*.2/stageWindow(s);axis=t('俯仰误差','Pitch error')
+      x=!l&&!openStage(s)?Math.tanh((delta+w/2.8-1.2)*.109):delta*.2/stageWindow(s);axis=t('俯仰误差','Pitch error')
       fill=s.pressure;bar=t('动压','Load');action=t('分离','Separate')
       cue=openStage(s)?t('现在分离！','Separate now!'):l&&s.pressure>.81&&s.track<.8?t('减小推力','Throttle down'):align(delta+w/(2.8-l*.31)-1.2,0,1.85)
       advice=s.early>s.t?t('尚未对准窗口，松开再按','Outside the window · release and retry'):eta>0?t(f(eta)+' 秒后可分离','Staging in '+f(eta)+' s'):t('对准 '+angle(s.target)+'，按下分离','Align at '+angle(s.target)+' and separate')

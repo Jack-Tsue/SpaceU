@@ -1,0 +1,171 @@
+name: SpaceU
+on:
+  push:
+    branches: ['**']
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: spaceu-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' && github.ref != 'refs/heads/main' }}
+
+jobs:
+  game:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Scan reachable commits without printing matches
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 --max-time 120 https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz -o gl.tgz
+          echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  gl.tgz" | sha256sum -c -
+          tar -xzf gl.tgz gitleaks
+          ./gitleaks git --redact=100 --no-banner --max-decode-depth=5 --max-archive-depth=3 --max-target-megabytes=140 --log-opts="--full-history -m HEAD" "$GITHUB_WORKSPACE"
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: "24.24.0"
+          package-manager-cache: false
+      - name: Install pinned build dependencies
+        run: npm ci --no-audit --no-fund --ignore-scripts
+      - id: meta
+        run: echo "version=$(node -p 'require("./package.json").version')" >> "$GITHUB_OUTPUT"
+      - name: Check publication inputs and dependency integrity
+        run: npm run release:check
+      - name: Build all targets and test Web and TapTap campaigns
+        run: npm run ci
+      - name: Validate the release manifest and checked-in offline game
+        run: |
+          npm run verify
+          git diff --exit-code --stat -- dist/index.html tools/deploy/target.json
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: SpaceU-${{ steps.meta.outputs.version }}-${{ github.sha }}-Web
+          path: dist/index.html
+          if-no-files-found: error
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: SpaceU-${{ steps.meta.outputs.version }}-${{ github.sha }}-TapTap
+          path: build/taptap/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: SpaceU-${{ steps.meta.outputs.version }}-${{ github.sha }}-manifest
+          path: build/manifest.json
+          if-no-files-found: error
+
+  windows:
+    needs: game
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: "24.24.0"
+          package-manager-cache: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: SpaceU-${{ needs.game.outputs.version }}-${{ github.sha }}-Web
+          path: dist/
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: SpaceU-${{ needs.game.outputs.version }}-${{ github.sha }}-manifest
+          path: build/
+      - name: Verify the exact tested Web payload
+        shell: pwsh
+        run: |
+          $manifest = Get-Content -Raw build/manifest.json | ConvertFrom-Json
+          if (!$manifest.tested -or $manifest.commit -ne $env:GITHUB_SHA -or $manifest.web -ne (Get-FileHash dist/index.html -Algorithm SHA256).Hash) { throw 'Unverified Web artifact' }
+      - name: Package and launch the Windows x64 candidate
+        run: |
+          node tools/steam/build.mjs --windows --download
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node tools/steam/test.mjs --windows
+      - name: Rehearse SteamPipe on the exact tested Windows package (offline)
+        run: npm run test:steam
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: SpaceU-${{ needs.game.outputs.version }}-${{ github.sha }}-SteamPipe-preview
+          path: build/steam-preview.json
+          if-no-files-found: error
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: SpaceU-${{ needs.game.outputs.version }}-${{ github.sha }}-Windows-x64
+          path: build/steam/
+          if-no-files-found: error
+          compression-level: 1
+          retention-days: 7
+
+  taptap:
+    # A main deployment requires a successful campaign run and Windows rehearsal.
+    needs: [game, windows]
+    if: >-
+      github.repository == 'Jack-Tsue/SpaceU' && github.repository_id == '1511011465' &&
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    permissions:
+      contents: read
+    environment:
+      name: taptap-production
+      url: https://play.taptap.com/p/82dj5w-spaceu
+    concurrency:
+      group: spaceu-taptap-production
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: "24.24.0"
+          package-manager-cache: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: SpaceU-${{ needs.game.outputs.version }}-${{ github.sha }}-manifest
+          path: build/
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: SpaceU-${{ needs.game.outputs.version }}-${{ github.sha }}-TapTap
+          path: build/taptap/
+      - name: Verify commit, payload, official CLI and first-load budget
+        id: stage
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          export MAIN_SHA="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)"
+          unset GH_TOKEN
+          node tools/deploy/runner.mjs stage
+      - name: Confirm main still points to this build
+        if: steps.stage.outputs.live == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          test "$sha" = "$GITHUB_SHA"
+          echo "MAIN_SHA=$sha" >> "$GITHUB_ENV"
+      - name: Publish community build and submit the same snapshot for review
+        if: steps.stage.outputs.live == 'false'
+        env:
+          TAPTAP_PLAY_TOKEN: ${{ secrets.TAPTAP_PLAY_TOKEN }}
+        run: node tools/deploy/runner.mjs publish
+      - name: Archive the sanitized receipt even if review is pending
+        if: always() && hashFiles('build/receipt.json') != ''
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: SpaceU-${{ github.sha }}-${{ github.run_attempt }}-TapTap-receipt
+          path: build/receipt.json
+          retention-days: 90

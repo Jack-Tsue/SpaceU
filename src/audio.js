@@ -1,6 +1,7 @@
+import {loadSlot,storeSlots} from './platform.js'
 import {engineState} from './engineState.js'
 import {guide} from './missions.js'
-import {countAt} from './starlink.js'
+import {countAt} from './payload.js'
 import {measures,clip} from './flight.js'
 import {createMixer} from './foley.js'
 
@@ -31,7 +32,7 @@ const layers=['core','jet','air','plasma','drive']
 export function createSound(m,Context=globalThis.AudioContext||globalThis.webkitAudioContext){
  let ctx,mix,prev,rejoin=false,hidden=false,ready='',lastHint=-1,lastAlert=-1,lastInput=-1
  m.audioUnavailable=!Context;m.muted=false
- try{m.muted=localStorage.getItem(key)==='off'}catch{}
+ try{m.muted=loadSlot(key)==='off'}catch{}
  const reset=()=>{prev=null;ready='';lastHint=lastAlert=lastInput=-1}
  function failed(){
    m.audioUnavailable=true
@@ -68,7 +69,7 @@ export function createSound(m,Context=globalThis.AudioContext||globalThis.webkit
  function toggle(){
    if(m.audioUnavailable)return
    m.muted=!m.muted
-   try{localStorage.setItem(key,m.muted?'off':'on')}catch{}
+   try{storeSlots({[key]:m.muted?'off':'on'})}catch{}
    if(m.muted){silence();rejoin=true}
    else{unlock();play('lock',.36)}
  }
@@ -189,5 +190,5 @@ export function createSound(m,Context=globalThis.AudioContext||globalThis.webkit
      }
    }catch{failed()}
  }
- return {action,background,enter,silence,unlock,toggle,update,reset}
+ return {state:()=>ctx?.state||"none",action,background,enter,silence,unlock,toggle,update,reset}
 }

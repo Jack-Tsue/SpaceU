@@ -2,7 +2,7 @@ import * as T from 'three'
 const V=(...p)=>new T.Vector3(...p)
 import {viewport,portrait,scaleFor} from './viewport.js'
 export {portrait,scaleFor}
-export const dual=(s,view)=>s.stage===2&&s.eventT>=0&&view===0
+export {dual} from './viewport.js'
 
 // Both feeds share a single simulation, exhaust, planet and lighting state.
 // Viewport sizes are given in CSS pixels. Three applies pixel ratio once.
