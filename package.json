@@ -7,7 +7,7 @@
     "build": "node tools/pipeline.mjs build",
     "build:web": "node build.mjs",
     "build:taptap": "node release/build.mjs",
-    "build:steam": "node build.mjs && node tools/steam/build.mjs",
+    "build:steam": "node build.mjs && node build.mjs --desktop && node tools/steam/build.mjs",
     "test": "node tools/pipeline.mjs ci",
     "test:web": "node tools/web-tests.mjs",
     "test:taptap": "node release/build.mjs --test && node release/test.mjs",
@@ -15,7 +15,7 @@
     "verify": "node tools/pipeline.mjs verify",
     "prepare:taptap": "node tools/pipeline.mjs prepare",
     "publish:taptap": "node release/publish.mjs",
-    "test:release": "node --test tools/deploy/test.mjs tools/steam/deploy-test.mjs",
+    "test:release": "node --test tools/deploy/test.mjs tools/steam/deploy-test.mjs tools/steam/host-test.mjs tools/desktop/visuals-test.mjs",
     "setup:delivery": "node tools/deploy/setup.mjs",
     "check:network": "node tools/deploy/doctor.mjs",
     "build:windows": "node tools/steam/build.mjs --windows --download && node tools/steam/test.mjs --windows",
@@ -23,8 +23,12 @@
     "deploy:steam": "node tools/steam/deploy.mjs --upload",
     "verify:live": "node tools/deploy/live.mjs",
     "release:check": "node tools/deploy/preflight.mjs",
-    "release:local": "npm run ci && npm run verify && npm run build:windows && npm run test:steam && npm run prepare:taptap && npm run publish:taptap",
-    "check:all": "npm run ci && npm run verify && npm run build:windows && npm run test:steam"
+    "release:local": "npm run check:all && npm run prepare:taptap && npm run publish:taptap",
+    "check:all": "npm run ci && npm run verify && npm run build:windows && npm run test:steam && node tools/mac/local.mjs",
+    "build:desktop": "node build.mjs --desktop",
+    "build:mac": "npm run build:desktop && node tools/mac/build.mjs",
+    "test:mac": "node tools/mac/test.mjs --launch",
+    "benchmark:mac": "build/mac/SpaceU.app/Contents/MacOS/SpaceU --benchmark"
   },
   "dependencies": {
     "three": "file:vendor/three"

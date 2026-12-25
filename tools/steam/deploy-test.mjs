@@ -19,16 +19,17 @@ function fixture(t){
    fs.writeFileSync(file(name),data)
  }
  const web='<meta name="spaceu-version" content="'+version+'">'
+ const desktop=web+'<meta name="spaceu-desktop" content="1">'
  const runtime={version:'45.8.2',sha256:'2'.repeat(64)}
- const meta={version,target:'win32-x64',kind:'desktop-candidate',entry:'content/SpaceU.exe',htmlSha256:sha(web),runtime,previewOnly:true}
+ const meta={version,target:'win32-x64',kind:'desktop-candidate',entry:'content/SpaceU.exe',htmlSha256:sha(desktop),webSha256:sha(web),runtime,previewOnly:true}
  const exe=Buffer.alloc(256)
  exe.write('MZ');exe.writeUInt32LE(128,60);exe.writeUInt32LE(0x4550,128);exe.writeUInt16LE(0x8664,132)
  const shared={
-   [app+'index.html']:web,[app+'main.cjs']:'fixture',
-   [app+'package.json']:JSON.stringify({version,main:'main.cjs',htmlSha256:sha(web)}),
+   [app+'index.html']:desktop,[app+'main.cjs']:'fixture',
+   [app+'package.json']:JSON.stringify({version,main:'main.cjs',htmlSha256:sha(desktop)}),
    'scripts/app_build.vdf.in':'preview','scripts/depot_build.vdf.in':'preview'
  }
- const report={tested:true,version,commit:head,web:sha(web),
+ const report={tested:true,version,commit:head,web:sha(web),desktop:sha(desktop),
    steam:Object.fromEntries(Object.entries(shared).map(([key,data])=>[key,sha(data)]))}
  const files={...shared,'candidate.json':JSON.stringify(meta),'content/SpaceU.exe':exe,'content/version':runtime.version,
    'content/LICENSE':'a','content/LICENSES.chromium.html':'b','content/resources.pak':'c','content/icudtl.dat':'d'}
@@ -39,6 +40,7 @@ function fixture(t){
  write('tools/steam/runtime.json',JSON.stringify(runtime))
  write('tools/steam/main.cjs',shared[app+'main.cjs'])
  write('dist/index.html',web)
+ write('build/desktop/index.html',desktop)
  fs.writeFileSync(env.STEAMCMD_PATH,'inert')
  const refresh=()=>{
    write('build/manifest.json',JSON.stringify(report))
@@ -55,11 +57,15 @@ function fixture(t){
  return {file,write,options,env,files,refresh,meta,report}
 }
 test('offline preview needs neither credentials nor SteamCMD and cannot upload sample IDs',t=>{
- const {options,env,file}=fixture(t)
+ const {options,env,file,report}=fixture(t)
  Object.assign(env,{STEAM_APP_ID:'1000000001',STEAM_DEPOT_ID:'1000000002'})
  delete env.STEAMCMD_PATH
  delete env.STEAM_BUILD_ACCOUNT
- assert.equal(deploy({...options,mode:'--dry-run'},never).status,'dry-run')
+ const receipt=deploy({...options,mode:'--dry-run'},never)
+ assert.equal(receipt.status,'dry-run')
+ assert.equal(receipt.htmlSha256,report.desktop)
+ assert.equal(receipt.webSha256,report.web)
+ assert.notEqual(receipt.webSha256,receipt.htmlSha256)
  assert.throws(()=>deploy(options,never),/placeholder/)
  assert.ok(!fs.existsSync(file('build/steam-receipt.json')))
 })
@@ -119,6 +125,18 @@ test('wrong head, untested manifest, version and build inputs are rejected',t=>{
  assert.throws(()=>deploy(options,never),/Packaged/)
  write('dist/index.html','changed')
  assert.throws(()=>deploy(options,never),/Web/)
+})
+test('reject mismatched desktop payload, even if repackaged with updated checksums',t=>{
+ const {options,report,write,refresh,files,file}=fixture(t)
+ const web=fs.readFileSync(file('dist/index.html'))
+ files[app+'index.html']=web
+ refresh()
+ assert.throws(()=>deploy(options,never),/Packaged/)
+ write('build/desktop/index.html',web)
+ assert.throws(()=>deploy(options,never),/Desktop/)
+ report.desktop=sha(web)
+ refresh()
+ assert.throws(()=>deploy(options,never),/Desktop/)
 })
 test('untrusted checksum paths, unexpected files, links and modified payloads fail closed',t=>{
  const {options,file,write,env,refresh}=fixture(t)

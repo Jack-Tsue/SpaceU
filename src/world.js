@@ -21,9 +21,10 @@ import {makeStarship,PIN} from './starship.js'
 
 const STAND=80.6
 export async function setup(canvas){
- const lightDevice=navigator.maxTouchPoints>1
+ const lightDevice=/*@desktop*/globalThis.spaceuVisuals?false:/*@end*/navigator.maxTouchPoints>1
  const renderer=new T.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance',alpha:false})
- const models=bootModels?.()
+/*@desktop*/ if(globalThis.spaceuVisuals)globalThis.spaceuVisuals.bind(renderer)
+/*@end*/ const models=bootModels?.()
  const pending=loadCoast(lightDevice)
  renderer.debug.onShaderError=(gl,program,vs,fs)=>{
    const message=[gl.getProgramInfoLog(program),gl.getShaderInfoLog(vs),gl.getShaderInfoLog(fs)].filter(Boolean).join(' / ')
@@ -39,7 +40,7 @@ export async function setup(canvas){
  scene.fog=new T.FogExp2(new T.Color(.52,.58,.635),.000276)
  // Capture the same volumetric sky as the camera, without buildings or
  // sun glints baked into the water. The probe is shared between all inlets.
- const skyMap=new T.WebGLCubeRenderTarget(lightDevice?64:160,{type:renderer.extensions.has('EXT_color_buffer_float')?T.HalfFloatType:T.UnsignedByteType,generateMipmaps:true,minFilter:T.LinearMipmapLinearFilter})
+ const skyMap=new T.WebGLCubeRenderTarget(/*@desktop*/globalThis.spaceuVisuals?globalThis.spaceuVisuals.sky:/*@end*/lightDevice?64:160,{type:renderer.extensions.has('EXT_color_buffer_float')?T.HalfFloatType:T.UnsignedByteType,generateMipmaps:true,minFilter:T.LinearMipmapLinearFilter})
  const skyProbe=new T.CubeCamera(.4,52000,skyMap)
  skyProbe.update(renderer,scene)
  const flight=Promise.all([makeCoast(district,localSun,air.horizon,lightDevice,pending),models])
@@ -77,7 +78,7 @@ export async function setup(canvas){
  claws.castShadow=claws.receiveShadow=true;scene.add(claws)
  scene.add(tower)
  // Capture the actual sky, marshes and launch complex for the steel skin.
- const target=new T.WebGLCubeRenderTarget(lightDevice?128:384,{type:renderer.extensions.has('EXT_color_buffer_float')?T.HalfFloatType:T.UnsignedByteType,generateMipmaps:true,minFilter:T.LinearMipmapLinearFilter})
+ const target=new T.WebGLCubeRenderTarget(/*@desktop*/globalThis.spaceuVisuals?globalThis.spaceuVisuals.probe:/*@end*/lightDevice?128:384,{type:renderer.extensions.has('EXT_color_buffer_float')?T.HalfFloatType:T.UnsignedByteType,generateMipmaps:true,minFilter:T.LinearMipmapLinearFilter})
  const probe=new T.CubeCamera(1.5,52000,target)
  probe.position.set(-8,86,0);probe.update(renderer,scene)
  scene.environment=target.texture;scene.environmentIntensity=.86
@@ -98,19 +99,25 @@ export async function setup(canvas){
  let w,h,ar,dpr,small,quality=1,slow=0,fast=0
  function resize(){
    w=innerWidth;h=innerHeight;ar=w/h;small=ar<1.09;cam.aspect=ar
-   dpr=Math.min(devicePixelRatio,Math.sqrt((lightDevice?2440000:4200000)/(w*h)),2)*quality
+   dpr=/*@desktop*/globalThis.spaceuVisuals?.dpr(w,h)??/*@end*/Math.min(devicePixelRatio,Math.sqrt((lightDevice?2440000:4200000)/(w*h)),2)*quality
    renderer.setPixelRatio(dpr);renderer.setSize(w,h,false)
  }
  // Only resize the 3D buffer. HUD text, control hit targets and the
  // 120 Hz integrator are independent of rendering quality.
  function adapt(delta){
-   if(delta<=0)return
+/*@desktop*/   if(globalThis.spaceuVisuals){
+     if(globalThis.spaceuVisuals.adapt(delta))resize()
+     return
+   }
+/*@end*/   if(delta<=0)return
    slow=delta>.038?slow+delta:Math.max(0,slow-delta*.7)
    fast=delta<.021?fast+delta:Math.max(0,fast-delta*3)
    const next=slow>1.25?Math.max(.59,quality-.14):fast>7?Math.min(1,quality+.07):quality
    if(Math.abs(next-quality)>.001){quality=next;slow=fast=0;resize()}
  }
- resize();window.addEventListener('resize',resize)
+ /*@desktop*/if(globalThis.spaceuVisuals){
+   globalThis.spaceuVisuals.attach(scene,sun,()=>{shadowPose=-1;resize()})
+ }else /*@end*/resize();window.addEventListener('resize',resize)
  const aim=V(),pos=V()
  // Orbit targets share the same world and camera as flight. Damped drag and
  // pinch work without importing external controls or interrupting the sim.

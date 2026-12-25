@@ -91,7 +91,8 @@ function grid(axis,water,zAxis,depths,region){
 }
 const airCode=`
  uniform vec3 sunlight,horizon,localEye;
- uniform sampler2D grain,cloudLight;
+ uniform sampler2D grain,cloudLight;/*@desktop*/${globalThis.spaceuVisuals?`
+ uniform float surfaceDetail;`:''}/*@end*/
  varying vec3 field,pointW;
  vec3 rough(vec2 p){return texture2D(grain,p/256.).rgb-.5;}
  // Large soft pools of shadow from the broken coastal cloud deck.
@@ -130,7 +131,10 @@ const terrainFS=airCode+`
  #include <common>
  #include <packing>
  #include <shadowmap_pars_fragment>
- uniform sampler2D aerial,pad,sat,iss;
+ uniform sampler2D aerial,pad,sat,iss;/*@desktop*/${globalThis.spaceuVisuals?`
+ uniform mat4 modelMatrix;
+ uniform samplerCube skyCapture;
+ uniform bool hasSky;`:''}/*@end*/
  uniform float uSeconds;
  varying vec2 reach;
  // Convert actual height derivatives (metres) to a surface normal in
@@ -218,7 +222,20 @@ const terrainFS=airCode+`
    soil=mix(soil,soil*vec3(1.27,1.233,1.19),salt*(1.-veg)*(1.-coast));
    float micro=1.+.16*drift.g+.134*wind+.086*a.b+.31*fleck+.147*d.r;
    float corrugation=(1.-glaze)*(.0085*c.z+.011*b.g+.037*a.x+.002*d.b+.013*wind);
-   float bump=(corrugation+.041*b.b*veg+.052*veg*a.g)*mix(1.,.38,engineering);
+   float bump=(corrugation+.041*b.b*veg+.052*veg*a.g)*mix(1.,.38,engineering);/*@desktop*/${globalThis.spaceuVisuals?`
+   // Terrain coordinates are metres. Stop resolving wind ripples when the
+   // footprint exceeds half a ridge interval, even at grazing angles.
+   float footprint=max(length(dFdx(p)),length(dFdy(p)));
+   float closeDetail=surfaceDetail*(1.-smoothstep(.20,1.32,footprint));
+   float ridge=sin(dot(p,vec2(3.82,.55))+4.7*a.g+1.8*b.r);
+   float sandRipple=coast*(1.-glaze)*(.65+.47*drift.r)*ridge;
+   float grit=mix(.31*c.b+.15*d.g,.22*b.g+.31*c.r,engineering);
+   bump+=closeDetail*(.014*sandRipple+.022*grit*(1.-glaze));
+   micro*=1.+closeDetail*(grit*.38+.047*sandRipple);
+   // Preserve recognizable vegetation and dune relief over the middle
+   // distance without sharpening the survey's baked-in vehicle shadows.
+   float reliefScale=surfaceDetail*(1.-engineering)*(1.-smoothstep(850.,3600.,dist));
+   micro*=1.+reliefScale*(.16*drift.b+.11*a.g-.22*(1.-reach.x));`:''}/*@end*/
    vec3 N=surfaceNormal(pointW,normalize(normalW),bump);
    vec3 direct=vec3(1.91,1.486,1.073)*max(dot(N,sunlight),0.);
    float sky=(.71+.29*N.y)*reach.x;
@@ -238,7 +255,15 @@ const terrainFS=airCode+`
    vec3 reflection=reflect(dir,N);
    float schlick=.024+.80*pow(1.-clamp(dot(-dir,N),0.,1.),5.);
    float gleam=max(dot(reflection,sunlight),0.);
-   vec3 zenith=mix(vec3(.203,.322,.466),horizon,exp(-max(reflection.y,0.)*6.));
+   vec3 zenith=mix(vec3(.203,.322,.466),horizon,exp(-max(reflection.y,0.)*6.));/*@desktop*/${globalThis.spaceuVisuals?`
+   // Wet sand and the tide pools share the same sky as the Gulf. A rough
+   // reflection suppresses the bright solar disk already in the glint term.
+   if(hasSky && surfaceDetail>.01 && film>.06 && dist<1800.){
+     vec3 ray=mat3(modelMatrix)*vec3(reflection.x,abs(reflection.y),reflection.z);
+     vec3 reflectedSky=textureLod(skyCapture,ray,3.6-1.5*glaze).rgb;
+     float fade=surfaceDetail*(1.-smoothstep(750.,1800.,dist))*smoothstep(.06,.49,film);
+     zenith=mix(zenith,min(reflectedSky,vec3(1.65)),.79*fade);
+   }`:''}/*@end*/
    lit=mix(lit,zenith,film*schlick*.71);
    lit+=film*shade*vec3(1.0,.72,.34)*(.21*pow(gleam,36.)+1.03*pow(gleam,245.));
    gl_FragColor=vec4(haze(lit,dir,dist),1.);
@@ -334,7 +359,8 @@ export function loadCoast(small){
    if(typeof document==='undefined')return new T.Texture()
    const photo=await loadTexture(source)
    photo.flipY=false;photo.colorSpace=T.SRGBColorSpace
-   photo.anisotropy=small?4:12;photo.needsUpdate=true
+   photo.anisotropy=/*@desktop*/globalThis.spaceuVisuals
+     ?globalThis.spaceuVisuals?.anisotropy??12:/*@end*/small?4:12;photo.needsUpdate=true
    return photo
  }),unpack(small)])
 }
@@ -343,7 +369,14 @@ export async function makeCoast(scene,sunDir,horizon,small=false,pending=loadCoa
  const [aerial,pad,sat,iss]=await pending
  const upgrade=()=>upgradeMaps?.([aerial,pad,sat,iss])
  const uniforms={aerial:{value:aerial},pad:{value:pad},sat:{value:sat},iss:{value:iss},localEye:{value:new T.Vector3(-6,86,5)},sunlight:{value:sunDir},horizon:{value:horizon},grain:{value:grainMap()},uSeconds:{value:0},spectrum:{value:makeSpectrum()},cloudLight:{value:null},skyCapture:{value:null},hasSky:{value:false}}
- const {axis,beachGrid}=axes(small)
+/*@desktop*/ if(globalThis.spaceuVisuals){
+   uniforms.surfaceDetail={get value(){
+     const v=globalThis.spaceuVisuals
+     if(v?.profile==='low')return 0
+     return (v?.profile==='high'?1:.64)*smooth(.55,.94,v?.scale??1)
+   }}
+ }
+/*@end*/ const {axis,beachGrid}=axes(small)
  // Sample the ground only once. Preserve the pre-rounding depth for breakers.
  const depths=new Float32Array(beachGrid.length*axis.length)
  const land=grid(beachGrid,false,axis,depths),sea=grid(beachGrid,true,axis,depths,land.attributes.region.array)

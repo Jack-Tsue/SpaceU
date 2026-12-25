@@ -497,7 +497,8 @@ function foreground(){backgrounded=false;restore();nextCard();wake()}
 window.addEventListener('focus',foreground)
 window.addEventListener('pageshow',foreground)
 window.addEventListener('pointerdown',()=>{foreground();sound.unlock()},{capture:true,passive:true})
-window.addEventListener('blur',stop)
+/*@desktop*/if(globalThis.spaceuVisuals)window.addEventListener('spaceu-host',()=>{dirty=true;if(world)wake()})
+/*@end*/window.addEventListener('blur',stop)
 window.addEventListener('pagehide',e=>{if(!e.persisted)levels.exit();stop()})
 let wide=innerWidth>innerHeight
 window.addEventListener('orientationchange',()=>{if(!embedded&&m.touch)stop();dirty=true})
@@ -649,12 +650,13 @@ function tick(ms){
        if(screenshot&&post>.67){capture();screenshot=false}
      }
      const w=innerWidth,h=innerHeight,port=viewport(w,h),q=port.q;m.port=port
-     const dpr=Math.min(2,devicePixelRatio||1,Math.sqrt(5500000/(w*h)))
+     const dpr=/*@desktop*/globalThis.spaceuVisuals?.hud(w,h)??/*@end*/Math.min(2,devicePixelRatio||1,Math.sqrt(5500000/(w*h)))
      const ow=Math.round(w*dpr),oh=Math.round(h*dpr)
      if(overlay.width!==ow||overlay.height!==oh){overlay.width=ow;overlay.height=oh}
      ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,ow,oh);ctx.scale(q*ow/w,q*oh/h)
      sync(paint(ctx,w/q,h/q,m),q)
-     dirty=false
+/*@desktop*/     if(globalThis.spaceuVisuals&&animate)globalThis.spaceuVisuals.painted()
+/*@end*/     dirty=false
    }
    if(!host.ready){
      $('boot').hidden=true;host.ready=true

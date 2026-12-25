@@ -1,3 +1,4 @@
+import {prepareBrowser} from '../tools/browser-source.mjs'
 import {encode} from './mesh-codec.js'
 import {terrain} from './dem.mjs'
 import fs from 'node:fs'
@@ -70,6 +71,7 @@ try {
    fs.cpSync(tmp+'/src','.tap-next/stage',{recursive:true})
  }
  for(const name of ['tower','pad','stack'])out(name+'.webp',fs.readFileSync('release/previews/'+name+'.webp'))
+ prepareBrowser(tmp+'/src')
  const full=execFileSync(bin,[tmp+'/src/scene-thread.js','--bundle','--minify','--charset=utf8','--format=iife','--define:__TAPBUILD__=true','--legal-comments=inline','--target=es2020'],{encoding:'utf8',maxBuffer:60000000})
    .replace(/@([a-z]+)\.jpg@/g,(_,name)=>'initial-'+name+'.webp')
  out('scene.js',full+'\n/*\n'+read('node_modules/three/LICENSE')+'*/\n')

@@ -70,7 +70,11 @@ void main(){
 const volume=`
 uniform highp sampler3D field;
 uniform vec3 toSun;
-uniform float clockAir;
+uniform float clockAir;/*@desktop*/${globalThis.spaceuVisuals?`
+#if STEPS > 42
+  uniform int cloudSteps;
+  uniform float cloudDetail;
+#endif`:''}/*@end*/
 varying vec3 rayDir;
 varying vec4 projected;
 float satA(float x){return clamp(x,0.,1.);}
@@ -103,23 +107,45 @@ vec4 clouds(vec3 d){
   eye.xz-=vec2(.012,-.0035)*clockAir;
   float nearD=max(0.,(.745-eye.y)/d.y),farD=min(39.,(2.86-eye.y)/d.y);
   if(farD<=nearD)return vec4(0.);
-  float ds=(farD-nearD)/float(STEPS);
+  float ds=(farD-nearD)/float(STEPS);/*@desktop*/${globalThis.spaceuVisuals?`
+  #if STEPS > 42
+  int countAir=cloudSteps;
+  ds=(farD-nearD)/float(countAir);
+  #endif`:''}/*@end*/
   float dist=nearD+ds*(.19+.62*interleave(gl_FragCoord.xy));
   vec3 accum=vec3(0.);
   float trans=1.;
-  for(int i=0;i<STEPS;i++,dist+=ds){
+  for(int i=0;i<STEPS;i++,dist+=ds){/*@desktop*/${globalThis.spaceuVisuals?`
+    #if STEPS > 42
+    if(i>=countAir)break;
+    #endif`:''}/*@end*/
     vec3 p=eye+d*dist;
     p.y+=dist*dist*.0000785;
     float profile=cloudShape(p);
     if(profile<-.113)continue;
     vec4 erode=turb(p.zxy*vec3(.394,.421,.324)+vec3(.182,.619,.118));
     vec4 detail=turb(p*1.461+vec3(.46,.5,.74));
-    float cut=dot(erode.rga,vec3(.17,.2,.13))-.237+.145*(detail.a-.493);
+    float cut=dot(erode.rga,vec3(.17,.2,.13))-.237+.145*(detail.a-.493);/*@desktop*/${globalThis.spaceuVisuals?`
+    #if STEPS > 42
+    // Erode nearby edges only where the ray step can resolve the vortices.
+    float resolved=cloudDetail*(1.-smoothstep(.050,.176,ds));
+    if(resolved>.01){
+      vec4 curls=turb(p.yzx*vec3(2.71,3.13,2.86)+.12*detail.bgr);
+      cut+=resolved*(.083*(curls.g-.50)+.046*(curls.r-.50));
+    }
+    #endif`:''}/*@end*/
     float rho=satA((profile+.72*cut-.025)*5.1);
     if(rho<.008)continue;
     float absorbed=1.-exp(-rho*ds*10.8);
     float height=satA((p.y-.77)*.765);
-    float light=shadowAir(p)*exp(-.54*rho);
+    float light=shadowAir(p)*exp(-.54*rho);/*@desktop*/${globalThis.spaceuVisuals?`
+    #if STEPS > 42
+    // Resolve the sunward rim and a little indirect light in the upper cloud.
+    if(cloudDetail>.01){
+      float edge=satA((profile-cloudShape(p+toSun*.063))*8.);
+      light+=cloudDetail*(.29*edge*sqrt(light)+.042*height*(1.-light));
+    }
+    #endif`:''}/*@end*/
     float haze=exp(-dist*.075);
     accum+=trans*absorbed*haze*vec3(height,light,1.);
     trans*=1.-absorbed;
@@ -173,7 +199,7 @@ void main(){
   vec4 v;
   if(cached){
     // Resolve the stochastic steps before drawing a high-resolution sun.
-    vec2 q=.94/vec2(textureSize(rayBuffer,0));
+    vec2 q=.94/vec2(textureSize(rayBuffer,0));/*@desktop*/${globalThis.spaceuVisuals?'q*=.83;':''}/*@end*/
     vec2 p=vec2(q.x,-q.y),u=vec2(q.x*1.6,0.),w=vec2(0.,q.y*1.6);
     v=.20*texture2D(rayBuffer,uv);
     v+=.128*(texture2D(rayBuffer,uv+q)+texture2D(rayBuffer,uv-q)+texture2D(rayBuffer,uv+p)+texture2D(rayBuffer,uv-p));
@@ -204,7 +230,11 @@ export function makeAir(scene,renderer,sunDir){
   const shared={
     field:{value:airNoise()},clockAir:{value:0},toSun:{value:sunDir.clone().normalize()}
   }
-  const tex=new T.WebGLRenderTarget(1,1,{depthBuffer:false,stencilBuffer:false,
+/*@desktop*/  if(globalThis.spaceuVisuals){
+    shared.cloudSteps={value:42}
+    shared.cloudDetail={value:0}
+  }
+/*@end*/  const tex=new T.WebGLRenderTarget(1,1,{depthBuffer:false,stencilBuffer:false,
     minFilter:T.LinearFilter,magFilter:T.LinearFilter,generateMipmaps:false})
   tex.texture.name='Cloud irradiance + opacity'
   const box=new T.BoxGeometry(2,2,2)
@@ -218,7 +248,7 @@ export function makeAir(scene,renderer,sunDir){
     return mesh
   }
   const layer=new T.Scene()
-  add(layer,'void main(){gl_FragColor=clouds(normalize(rayDir));}',shared,small?22:42,true)
+  add(layer,'void main(){gl_FragColor=clouds(normalize(rayDir));}',shared,/*@desktop*/globalThis.spaceuVisuals?64:/*@end*/small?22:42,true)
   const cached={value:false},sky=add(scene,resolve,{...shared,rayBuffer:{value:tex.texture},cached,horizonAir:{value:horizon}},21)
   const res=new T.Vector2()
   let main=null
@@ -235,8 +265,21 @@ export function makeAir(scene,renderer,sunDir){
     }
     main=camera
     renderer.getDrawingBufferSize(res)
-    const ratio=Math.min(.57,Math.sqrt((small?115000:291600)/(res.x*res.y)))
-    tex.setSize(Math.max(1,Math.round(res.x*ratio)),Math.max(1,Math.round(res.y*ratio)))
+    /*@desktop*/if(globalThis.spaceuVisuals){
+      // Keep the expensive pass independent of display density. The sky
+      // reflection probes and the ground shadow cache keep their fixed taps.
+      const v=globalThis.spaceuVisuals
+      const scale=Math.min(1,Math.max(.55,v?.scale??1))
+      const budget=v?.profile==='high'?64:v?.profile==='low'?26:46
+      shared.cloudSteps.value=Math.max(20,Math.round(budget*scale))
+      shared.cloudDetail.value=Math.min(1,Math.max(0,(shared.cloudSteps.value-26)/30))
+    }
+    /*@end*/const ratio=/*@desktop*/globalThis.spaceuVisuals
+      ?Math.min(.79,Math.sqrt((globalThis.spaceuVisuals?.cloudPixels??291600)/(res.x*res.y)))
+      :/*@end*/Math.min(.57,Math.sqrt((small?115000:291600)/(res.x*res.y)))
+    /*@desktop*/if(globalThis.spaceuVisuals)
+      tex.setSize(Math.max(1,Math.floor(res.x*ratio)),Math.max(1,Math.floor(res.y*ratio)))
+    else /*@end*/tex.setSize(Math.max(1,Math.round(res.x*ratio)),Math.max(1,Math.round(res.y*ratio)))
     const old=renderer.getRenderTarget()
     renderer.setRenderTarget(tex)
     renderer.render(layer,camera)

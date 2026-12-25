@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<defs>
+  <linearGradient id="sky" x1=".9" y1=".05" x2=".1" y2="1">
+    <stop stop-color="#070d1e"/><stop offset=".55" stop-color="#112e57"/><stop offset=".9" stop-color="#3975aa"/><stop offset="1" stop-color="#143057"/>
+  </linearGradient>
+  <radialGradient id="planet" cx=".4" cy="0" r=".65">
+    <stop stop-color="#54dfff"/><stop offset=".18" stop-color="#0078cf"/><stop offset=".53" stop-color="#00306e"/><stop offset="1" stop-color="#050b20"/>
+  </radialGradient>
+  <linearGradient id="alloy">
+    <stop stop-color="#8cbbdd"/><stop offset=".16" stop-color="#fdfefe"/><stop offset=".36" stop-color="#f2fbff"/><stop offset=".62" stop-color="#a9bdd1"/><stop offset=".75" stop-color="#456385"/><stop offset=".78" stop-color="#233952"/><stop offset=".95" stop-color="#101d32"/><stop offset="1" stop-color="#f6b576"/>
+  </linearGradient>
+  <linearGradient id="plume" x1="0" y1="0" x2="0" y2="1">
+    <stop stop-color="#fffcec"/><stop offset=".25" stop-color="#ffcb84"/><stop offset=".56" stop-color="#ff7431"/><stop offset="1" stop-color="#ff3b08" stop-opacity="0"/>
+  </linearGradient>
+  <linearGradient id="glass" x1="0" y1="0" x2=".5" y2="1">
+    <stop stop-color="#93d4ff" stop-opacity=".7"/><stop offset=".6" stop-color="#ffffff" stop-opacity=".09"/><stop offset="1" stop-color="#0b193c" stop-opacity=".25"/>
+  </linearGradient>
+  <filter id="haze" x="-.8" y="-.8" width="2.6" height="2.6"><feGaussianBlur stdDeviation="23"/></filter>
+  <path id="frame" d="M510 100C657 100 731 100 778 118C836 138 886 186 906 245C924 298 924 363 924 512C924 661 924 726 906 779C886 838 836 886 778 906C731 924 657 924 510 924C363 924 293 924 246 906C186 886 138 838 118 779C100 726 100 661 100 512C100 363 100 298 118 245C138 186 186 138 246 118C293 100 363 100 510 100Z"/>
+  <clipPath id="mask"><use href="#frame"/></clipPath>
+  <path id="flare" d="M0 -27Q2 -2 23 0Q2 2 0 27Q-2 2 -23 0Q-2 -2 0 -27" fill="white"/>
+</defs>
+<use href="#frame" transform="translate(0,13)" fill="#001029" opacity=".33" filter="url(#haze)"/>
+<g clip-path="url(#mask)">
+  <use href="#frame" fill="url(#sky)"/>
+  <g fill="#e1efff">
+    <circle cx="453" cy="201" r="4"/><circle cx="228" cy="431" r="6"/><circle cx="142" cy="585" r="4"/><circle cx="705" cy="507" r="3"/><circle cx="824" cy="408" r="4"/><circle cx="670" cy="730" r="5"/><circle cx="328" cy="546" r="3"/><circle cx="362" cy="160" r="3"/><circle cx="547" cy="345" r="3"/><circle cx="799" cy="567" r="5"/>
+    <use href="#flare" x="318" y="286"/><use href="#flare" transform="translate(758,646) scale(.65)"/>
+  </g>
+  <path d="M-50 541Q669 496 1030 918L1050 1000H-50Z" fill="#369cff" filter="url(#haze)"/>
+  <path d="M-50 553Q635 491 1050 939V1050H-50Z" fill="url(#planet)" stroke="#96edff" stroke-width="15"/>
+  <path d="M-50 549Q635 487 1050 935" fill="none" stroke="#fff" stroke-width="5"/>
+  <path d="M25 662Q293 572 551 732T1044 967M36 881Q432 658 812 960" fill="none" stroke="#55acfa" stroke-width="21" opacity=".18" filter="url(#haze)"/>
+  <g transform="translate(519 495) rotate(39)">
+    <path d="M-65 131L-108 650H121L65 131Z" fill="url(#plume)" filter="url(#haze)"/>
+    <path d="M-49 136L-56 321L-23 512L0 691L30 473L52 289L49 136Z" fill="url(#plume)"/>
+    <path d="M-36 137L-22 268L-5 345L0 473L16 300L36 137Z" fill="#fffcdf"/>
+    <path d="M-58-232L-96-177L-96-103L-53-119M58-232L96-177L96-103L53-119" fill="#aec9e7" stroke="#fff" stroke-width="4"/>
+    <path d="M-63-16L-144 63L-144 170L-68 139M63-16L144 63L144 170L68 139" fill="#587ca2" stroke="#c2dcf5" stroke-width="5"/>
+    <path d="M-65-9L-138 64L-138 129L-67 78" fill="#e4f1fa"/>
+    <path d="M65-9L137 65L137 155L67 127" fill="#101e30"/>
+    <path d="M-69 154V-141C-69-245-40-312 0-372C40-312 69-245 69-141V154Z" fill="url(#alloy)" stroke="#e7f2ff" stroke-width="4"/>
+    <path d="M-64-137H61M-64-123H61M-64 83H62M-64 108H62" fill="none" stroke="#233548" stroke-width="3" opacity=".35"/>
+    <path d="M-64 137H64V157Q0 166-64 157Z" fill="#0c1828"/>
+    <path d="M-61 160H61" stroke="#ffd39c" stroke-width="7"/>
+  </g>
+</g>
+<use href="#frame" fill="none" stroke="url(#glass)" stroke-width="6"/>
+</svg>

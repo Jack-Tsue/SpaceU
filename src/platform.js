@@ -26,7 +26,13 @@ export function storePhoto(l,n,data){try{if(data)localStorage.setItem(photoKey(l
 export function getPhoto(l,n){try{return localStorage.getItem(photoKey(l,n))||''}catch{return ''}}
 export function exportCard(m,share,t,flash){
  const name='SpaceU-'+(m.card?'Mission-'+String(m.card).padStart(2,'0'):'Diploma')+'-'+(m.cardLevel+1)+'-'+m.cardLang+'.png'
- const text=m.shareText
+/*@desktop*/ if(globalThis.spaceuVisuals&&globalThis.webkit?.messageHandlers?.saveImage){
+   globalThis.spaceuVisuals.save(m.art,name).then(saved=>{
+     if(saved)flash(share?t('已保存，可分享 PNG 图片','PNG saved and ready to share'):t('图片已保存','Image saved'))
+   }).catch(()=>flash(t('图片保存失败，请重试','Could not save image. Retry.')))
+   return
+ }
+/*@end*/ const text=m.shareText
  m.art.toBlob(async blob=>{
    if(!blob){flash(t('图片生成失败，请重试','Could not generate image. Retry.'));return}
    if(share&&navigator.share&&typeof File!=='undefined'){

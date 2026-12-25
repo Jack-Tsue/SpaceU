@@ -4,11 +4,17 @@
 
 [![SpaceU 游戏预览，助推器、星舰猛禽发动机、星链部署和手机操控画面](./docs/SpaceU-Preview.jpg)](./docs/SpaceU-Preview.jpg)
 
-## 一次开发，生成三个版本
+## 桌面版
 
-[自动构建记录](https://github.com/Jack-Tsue/SpaceU/actions/workflows/ci.yml) · [开发与发布说明](docs/RELEASE.md) · [Steam 打包与演练](tools/steam/README.md)
+[Mac 构建和验收](tools/mac/README.md) · [Windows 和 SteamPipe](tools/steam/README.md) · [自动构建记录](https://github.com/Jack-Tsue/SpaceU/actions/workflows/ci.yml) · [发布说明](docs/RELEASE.md)
 
-共用 `src/` 中的游戏逻辑。运行 `npm ci --ignore-scripts --no-audit --no-fund` 和 `npm run check:all` 即可生成 Web、TapTap 和 Windows x64 候选包，并离线演练 SteamPipe。GitHub Actions 从同一提交生成三个版本，主分支通过验收后核对并部署 TapTap。Steam 当前仅打包演练。
+Mac 版仅支持搭载 Apple 芯片且运行 macOS 14 或更高版本的 Mac。在“画质”菜单选择自动、画质优先或性能优先，按 Control + Command + F 切换全屏。Windows x64 在“显示”菜单调节，快捷键为 Ctrl + 1 / 2 / 3，F11 切换全屏。Mac 和 Windows 都会保存画质偏好。
+
+高画质下可看到更细致的云层透光、浅水波纹、湿沙反射与火箭表面细节。3D 渲染根据设备、帧耗时和温度调整分辨率，仪表和飞行物理独立运行。低电量时自动模式偏向节能。各平台存档分别保存在本机。
+
+## 从同一份游戏代码生成四个平台版本
+
+运行 `npm ci --ignore-scripts --no-audit --no-fund` 后，使用 `npm run check:all` 构建 Web、TapTap 和 Windows x64，执行 SteamPipe 离线演练。在装有 Xcode 的 Mac 上，该命令还会构建 macOS arm64 应用。只构建 Mac 版可用 `npm run build:mac`，随后执行 `npm run test:mac` 在本机验证。GitHub Actions 分别使用 Linux、Windows 和 macOS 运行器，不需要在同一台设备安装全部开发工具。
 
 ## 共享版本与通关进阶
 

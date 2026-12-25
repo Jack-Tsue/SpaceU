@@ -56,6 +56,11 @@ jobs:
           if-no-files-found: error
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
+          name: SpaceU-${{ steps.meta.outputs.version }}-${{ github.sha }}-Desktop
+          path: build/desktop/index.html
+          if-no-files-found: error
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
           name: SpaceU-${{ steps.meta.outputs.version }}-${{ github.sha }}-TapTap
           path: build/taptap/
           if-no-files-found: error
@@ -63,6 +68,37 @@ jobs:
         with:
           name: SpaceU-${{ steps.meta.outputs.version }}-${{ github.sha }}-manifest
           path: build/manifest.json
+          if-no-files-found: error
+
+  mac:
+    needs: game
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: "24.24.0"
+          package-manager-cache: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: SpaceU-${{ needs.game.outputs.version }}-${{ github.sha }}-Desktop
+          path: build/desktop/
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: SpaceU-${{ needs.game.outputs.version }}-${{ github.sha }}-manifest
+          path: build/
+      - name: Verify the desktop payload and build the Apple silicon application
+        run: |
+          node tools/mac/test.mjs --input
+          node tools/mac/build.mjs
+          node tools/mac/test.mjs
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: SpaceU-${{ needs.game.outputs.version }}-${{ github.sha }}-macOS-arm64
+          path: build/mac/SpaceU-macOS-arm64.zip
           if-no-files-found: error
 
   windows:
@@ -83,13 +119,18 @@ jobs:
           path: dist/
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
+          name: SpaceU-${{ needs.game.outputs.version }}-${{ github.sha }}-Desktop
+          path: build/desktop/
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
           name: SpaceU-${{ needs.game.outputs.version }}-${{ github.sha }}-manifest
           path: build/
-      - name: Verify the exact tested Web payload
+      - name: Verify the tested Web and desktop payloads
         shell: pwsh
         run: |
           $manifest = Get-Content -Raw build/manifest.json | ConvertFrom-Json
           if (!$manifest.tested -or $manifest.commit -ne $env:GITHUB_SHA -or $manifest.web -ne (Get-FileHash dist/index.html -Algorithm SHA256).Hash) { throw 'Unverified Web artifact' }
+          if ($manifest.desktop -ne (Get-FileHash build/desktop/index.html -Algorithm SHA256).Hash) { throw 'Unverified desktop artifact' }
       - name: Package and launch the Windows x64 candidate
         run: |
           node tools/steam/build.mjs --windows --download
@@ -111,8 +152,8 @@ jobs:
           retention-days: 7
 
   taptap:
-    # A main deployment requires a successful campaign run and Windows rehearsal.
-    needs: [game, windows]
+    # A main deployment requires a successful campaign run and both desktop builds.
+    needs: [game, windows, mac]
     if: >-
       github.repository == 'Jack-Tsue/SpaceU' && github.repository_id == '1511011465' &&
       github.actor == github.repository_owner && github.actor_id == github.repository_owner_id &&

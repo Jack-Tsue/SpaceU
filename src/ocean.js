@@ -44,7 +44,8 @@ export function makeSpectrum(){
   }
   const tex=new T.DataTexture(b,N,N)
   tex.wrapS=tex.wrapT=T.RepeatWrapping
-  tex.anisotropy=4
+  tex.anisotropy=/*@desktop*/globalThis.spaceuVisuals
+    ?Math.min(8,globalThis.spaceuVisuals?.anisotropy??4):/*@end*/4
   tex.minFilter=T.LinearMipmapLinearFilter;tex.magFilter=T.LinearFilter
   tex.generateMipmaps=tex.needsUpdate=true
   tex.name='Gulf · filtered surface slopes, elevation and foam'
@@ -137,7 +138,18 @@ export function waterFragment(airCode){
    vec4 chop=wind((slant*(p+bank.bg*16.)+current*3.5)/253.);
    vec2 disorder=(chop.rg*slant)*vec2(.242,.164)+.053*gust.rg;
    vec2 slope=movement.xy*(1.-.79*remote)+ripples*vec2(1.12,.876)*mix(.21+.14*smoothstep(.0,.55,inDepth),windStrength,gulf);
-   slope+=gulf*disorder;
+   slope+=gulf*disorder;/*@desktop*/${globalThis.spaceuVisuals?`
+   // Short wind waves cross the swell at a different angle. Use explicit
+   // mip levels inside the branch so the whitecaps stay stable at altitude.
+   float pixelSpan=max(length(dFdx(p)),length(dFdy(p)));
+   float waveDetail=surfaceDetail*gulf*(1.-smoothstep(.14,.68,pixelSpan));
+   vec4 capillary=vec4(0.);
+   if(waveDetail>.01){
+     vec2 st=(turn*p+current*.46+.19*gust.rb+.053*f.rg)/5.73;
+     float mip=max(0.,log2(max(.001,pixelSpan)*256./5.73));
+     capillary=textureLod(spectrum,st,mip)-vec4(.502,.502,.502,.38);
+     slope+=(capillary.rg*turn)*(.157*waveDetail*windStrength);
+   }`:''}/*@end*/
    slope*=1.-.76*smoothstep(1700.,6500.,dist);
    vec3 N=normalize(vec3(-slope.x,1.,-slope.y));
    vec3 R=reflect(view,N);
@@ -162,7 +174,18 @@ export function waterFragment(airCode){
    body*=mix(.66,1.,cloud)*(.96+.18*bank.x+.115*a.z+.06*b.z+.44*movement.z*(1.-remote)+.19*chop.z+.57*dot(N.xz,sunlight.xz));
    vec3 sea=mix(body,sky,clamp(fresnel*(.77-.44*gulf)+.032*(1.-gulf),.022,.75));
    // Subpixel filtering broadens the sun trail as ripples leave the pixel footprint.
-   float lobe=mix(1760.,106.,smoothstep(280.,3200.,dist));
+   float lobe=mix(1760.,106.,smoothstep(280.,3200.,dist));/*@desktop*/${globalThis.spaceuVisuals?`
+   // Approximate the unresolved normal variance over a pixel. Redistribute
+   // the sun trail into a wider, softer lobe instead of clipping highlights.
+   vec3 rx=dFdx(R),rz=dFdy(R);
+   float variance=min(.0035,.033*(dot(rx,rx)+dot(rz,rz)));
+   lobe=1./(1./(lobe*(1.+.45*waveDetail))+variance*surfaceDetail);
+   // Light crosses the shallow shelf and the thin backlit tips of breakers.
+   float crest=smoothstep(.08,.57,movement.z+.38*chop.z+.24*a.z);
+   float through=pow(max(0.,dot(view,sunlight)),3.);
+   float shoal=exp(-1.2*depth)*(.61+.28*inner+.22*gust.g);
+   sea+=vec3(.012,.111,.088)*surfaceDetail*gulf*cloud*
+        (shoal+crest*(.12+.83*through))*(1.-smoothstep(950.,3400.,dist));`:''}/*@end*/
    float spec=(.039*pow(solar,16.)+.25*pow(solar,104.)+lobe*.0065*pow(solar,lobe));
    sea+=vec3(1.,.638,.335)*spec*(.16+.84*cloud)*(.76+a.z+b.g*.44);
    // The white lip rides the front face. Froth lingers behind the lip,
@@ -192,7 +215,8 @@ export function waterFragment(airCode){
    froth*=1.-rill*.45;
    float bubbles=.54*a.a+.37*b.a+.32*c.a+.18*f.a;
    float lace=.43*a.b+.55*b.b+.67*c.b+.60*f.b+.27*tiny.r+.26*(bubbles-.51)+.245*(net.a-.35);
-   float foam=smoothstep(.107,.955,froth+lace*clamp(froth*5.,0.,1.));
+   /*@desktop*/${globalThis.spaceuVisuals?`lace+=waveDetail*(.37*capillary.b+.25*capillary.a);
+   `:''}/*@end*/float foam=smoothstep(.107,.955,froth+lace*clamp(froth*5.,0.,1.));
    float whitecap=smoothstep(.33,.78,mix(movement.z,chop.z*.84,remote)+.48*a.z+.21*b.z-.24*slope.x);
    foam=max(foam,whitecap*smoothstep(.035,.22,lace)*.65);
    foam*=gulf*(.81+.14*gust.y+.16*lace+.137*(bubbles-.55));

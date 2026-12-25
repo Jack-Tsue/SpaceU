@@ -20,8 +20,8 @@ export function files(dir){
  return Object.fromEntries(names.sort().map(name=>[name,checksum(dir+'/'+name)]))
 }
 export function sourceHash(){
- const inputs=['package.json','package-lock.json','build.mjs','check.mjs','integration.mjs','audio-test.mjs','missions-test.mjs','flight16-test.mjs','tools/version.mjs','tools/gate.mjs','tools/pipeline.mjs','tools/web-tests.mjs']
- for(const dir of ['src','vendor/three','shots','release','tools/steam','tools/deploy','geo']){
+ const inputs=['package.json','package-lock.json','build.mjs','check.mjs','integration.mjs','audio-test.mjs','missions-test.mjs','flight16-test.mjs','tools/browser-source.mjs','tools/version.mjs','tools/gate.mjs','tools/pipeline.mjs','tools/web-tests.mjs']
+ for(const dir of ['src','vendor/three','shots','release','tools/desktop','tools/mac','tools/steam','tools/deploy','geo']){
   for(const name of fs.readdirSync(dir,{recursive:true})){
    const key=dir+'/'+name.replaceAll('\\','/')
    if(key.split('/').some(s=>s.startsWith('.'))||!fs.statSync(key).isFile())continue
@@ -38,11 +38,14 @@ export function sourceHash(){
 }
 export function manifest(tested){
  const pkg=read('package.json'), web=checksum('dist/index.html'), tap=files('build/taptap')
- const steam=read('build/steam-app/candidate.json')
- assert.equal(steam.htmlSha256,web)
+ const desktop=checksum('build/desktop/index.html'),steam=read('build/steam-app/candidate.json')
+ assert.notEqual(desktop,web,'Desktop renderer was not built')
+ assert.equal(steam.htmlSha256,desktop)
+ assert.equal(steam.webSha256,web)
  assert.equal(steam.version,pkg.version)
- for(const file of ['dist/index.html','build/taptap/index.html']){
+ for(const file of ['dist/index.html','build/taptap/index.html','build/desktop/index.html']){
   const html=fs.readFileSync(file,'utf8')
+  assert.equal(html.includes('<meta name="spaceu-desktop" content="1">'),file==='build/desktop/index.html')
   assert.ok(html.includes('name="spaceu-version" content="'+pkg.version+'"'),file+' version')
   assert.ok(!html.includes('@STAGE_IMAGES@')&&!html.includes('@SPACEU_VERSION@'))
  }
@@ -54,7 +57,7 @@ export function manifest(tested){
  }
  let commit=null
  try{commit=execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8',stdio:['ignore','pipe','ignore']}).trim()}catch{}
- return {version:pkg.version,commit,inputs:sourceHash(),tested,web,tap,steam:files('build/steam-app')}
+ return {version:pkg.version,commit,inputs:sourceHash(),tested,web,desktop,tap,steam:files('build/steam-app')}
 }
 export function verify(){
  const report=read('build/manifest.json')

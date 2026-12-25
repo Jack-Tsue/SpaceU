@@ -30,12 +30,13 @@ if(cmd==='prepare'){
  rmSync('build/manifest.json',{force:true})
  rmSync('.tap-next/ready.json',{force:true})
  node('build.mjs')
+ node('build.mjs','--desktop')
  node('release/build.mjs','--test')
  node('tools/steam/build.mjs')
  node('tools/steam/test.mjs')
  const report=manifest(tested)
  if(tested){
-  node('--test','tools/deploy/test.mjs','tools/steam/deploy-test.mjs')
+  node('--test','tools/deploy/test.mjs','tools/steam/deploy-test.mjs','tools/steam/host-test.mjs','tools/desktop/visuals-test.mjs')
   node('tools/web-tests.mjs')
   node('release/test.mjs')
  }

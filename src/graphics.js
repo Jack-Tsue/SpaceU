@@ -37,7 +37,12 @@ export function readCorners(k,i,j,out){
 export function endSurvey(){}
 
 export function downloadPhoto(canvas,selected){
- canvas.toBlob(blob=>{
+/*@desktop*/ if(globalThis.spaceuVisuals&&globalThis.webkit?.messageHandlers?.saveImage){
+   globalThis.spaceuVisuals.save(canvas,'SpaceU-Starbase-'+(selected+1)+'-V3-'+Date.now()+'.jpg','image/jpeg')
+     .catch(()=>console.warn('Photo export failed'))
+   return
+ }
+/*@end*/ canvas.toBlob(blob=>{
    if(!blob)return
    const a=document.createElement('a')
    a.href=URL.createObjectURL(blob)

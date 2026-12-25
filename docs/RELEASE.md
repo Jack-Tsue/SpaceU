@@ -1,6 +1,6 @@
 # SpaceU 开发与发布
 
-游戏逻辑、八关、操作、成绩和毕业证维护在 `src/`。TapTap 在打包时替换平台接口与资源加载器。Windows 直接使用通过验收的 Web 单文件。三个目标共用根目录的版本号，无需复制或分别修改游戏代码。
+游戏逻辑、八关、操作、成绩和毕业证维护在 `src/`。TapTap 在打包时替换平台接口与资源加载器。Mac 和 Windows 使用独立的桌面渲染版本。四个平台共用根目录的版本号，无需复制或分别修改游戏代码。
 
 ## 日常开发
 
@@ -14,7 +14,7 @@
 
 | 事件 | 执行内容 |
 | --- | --- |
-| 功能分支、PR、版本标签 | 扫描提交，校验项目文件，构建 Web 和 TapTap，测试各档关卡、存档和启动恢复，生成 Windows x64 包，启动检查并演练 SteamPipe |
+| 功能分支、PR、版本标签 | 扫描提交，校验项目文件，构建 Web 和 TapTap，测试各档关卡、存档和启动恢复，在 Mac 上构建并验证Apple 芯片版应用，在 Windows 上启动 x64 包并演练 SteamPipe |
 | 推送到 main | 前述检查全部成功后，核对线上 TapTap 版本。已有相同的社区版和推荐版时记录结果并跳过上传。存在差异时用专用凭据发布社区版、请求推荐审核 |
 | Actions 手动运行 | 对所选分支重新构建。同样仅允许当前 main 部署到 TapTap。重试前先核实线上状态 |
 
@@ -22,13 +22,21 @@
 
 | 输出 | 本地位置 | 核验方式 |
 | --- | --- | --- |
-| Web | `dist/index.html` | 可直接打开，Windows 包使用相同的 HTML 摘要 |
+| Web | `dist/index.html` | 离线网页版，按 web 摘要独立验收 |
 | TapTap | `build/taptap/` | 文件摘要逐一匹配，快照与发布目标一致。仅本地的 `play/` 包含作品绑定 |
-| 桌面共享应用 | `build/steam-app/` | 用于跨平台比对，未含完整运行时 |
+| 桌面渲染版本 | `build/desktop/index.html` | desktop 摘要必须与两款桌面应用一致，在打包与 Steam 演练时校验 |
+| Mac 版（Apple 芯片） | `build/mac/SpaceU-macOS-arm64.zip` | 解压后验证仅含 arm64 架构、代码签名、图标和桌面载荷。实机启动和测速见 [Mac 验收](../tools/mac/README.md) |
+| Windows 共享应用 | `build/steam-app/` | 用于跨平台比对，未含完整运行时 |
 | Steam Windows x64 | `build/steam/content/SpaceU.exe` | 保留全部 content 文件。在 Windows 验证窗口初始化、程序入口及渲染器隔离 |
 | 校验与演练 | `build/manifest.json`、`build/steam-preview.json` | 记录提交、版本、SHA-256、测试结果及离线演练状态 |
 
 Actions 的 Artifacts 提供上述平台产物。用版本和提交编号区分归档。Windows 包只保留 7 天，下载后保留完整目录。仓库默认不提交 Windows 运行时。运行 `npm run build` 不能产生通过测试的发布凭据。
+
+## 桌面渲染与线上版本隔离
+
+桌面入口在 `tools/desktop/game.js`，导入宿主能力后启动共享游戏。渲染源码里的 `/*@desktop*/` 到 `/*@end*/` 只能包含可移除的扩展，不可嵌套。Web 和 TapTap 在临时目录中先剔除这些片段，再交给压缩器，避免桌面修改改变线上的缩名结果。保留 `src/` 中的原始测试源，不手工修改产物。
+
+只有桌面变化时，核对 `git diff --exit-code origin/main -- dist/index.html tools/deploy/target.json` 和 `npm run verify:live`。若出现差异，先复核实际变更。GitHub 的 macOS 构建使用临时签名，未使用 Developer ID 或提交公证。Steam 维持 Windows 离线演练，Mac 包不会上传到 Windows Depot。
 
 ## TapTap 首次配置与续期
 

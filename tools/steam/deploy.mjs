@@ -25,7 +25,10 @@ function stage(root,temp,head,expected){
  check(/^[0-9a-f]{40}$/.test(head)&&report.commit===head&&report.tested===true,'Wrong or untested commit')
  check(typeof version==='string'&&/^\d+\.\d+\.\d+$/.test(version)&&version===report.version,'Version mismatch')
  const web=regular(path.join(directory(path.join(root,'dist')),'index.html'))
- check(sha(web)===report.web&&web.includes('name="spaceu-version" content="'+version+'"'),'Web build mismatch')
+ const desktop=regular(path.join(directory(path.join(build,'desktop')),'index.html'))
+ const marker='<meta name="spaceu-desktop" content="1">',tag='name="spaceu-version" content="'+version+'"'
+ check(sha(web)===report.web&&web.includes(tag)&&!web.includes(marker),'Web build mismatch')
+ check(sha(desktop)===report.desktop&&desktop.includes(tag)&&desktop.includes(marker),'Desktop build mismatch')
  const sums=regular(path.join(base,'SHA256SUMS'))
  check(hex.test(expected)&&sha(sums)===expected,'Missing or mismatched Windows checksums digest')
  const actual=[],hashes=new Map(),seen=new Set()
@@ -59,9 +62,9 @@ function stage(root,temp,head,expected){
  const tools=directory(path.join(directory(path.join(root,'tools')),'steam'))
  const runtime=JSON.parse(regular(path.join(tools,'runtime.json')))
  check(meta.kind==='desktop-candidate'&&meta.entry==='content/SpaceU.exe'&&meta.target==='win32-x64'&&
-   meta.previewOnly===true&&meta.version===version&&meta.htmlSha256===report.web,'Not the tested Windows candidate')
+   meta.previewOnly===true&&meta.version===version&&meta.htmlSha256===report.desktop&&meta.webSha256===report.web,'Not the tested Windows candidate')
  check(hex.test(runtime.sha256)&&isDeepStrictEqual(meta.runtime,runtime)&&read('content/version').toString().trim()===runtime.version,'Runtime mismatch')
- check(pkg.version===version&&pkg.main==='main.cjs'&&pkg.htmlSha256===report.web&&hashes.get(app+'index.html')===report.web&&
+ check(pkg.version===version&&pkg.main==='main.cjs'&&pkg.htmlSha256===report.desktop&&hashes.get(app+'index.html')===report.desktop&&
    hashes.get(app+'main.cjs')===sha(regular(path.join(tools,'main.cjs'))),'Packaged game mismatch')
  // The cross-platform CI manifest has the common app files, not the Windows runtime.
  for(const key of [app+'index.html',app+'main.cjs',app+'package.json','scripts/app_build.vdf.in','scripts/depot_build.vdf.in'])
@@ -70,7 +73,7 @@ function stage(root,temp,head,expected){
    check(hashes.has('content/'+file)&&hashes.get('content/'+file)!==sha(''),'Missing runtime data')
  const exe=read(meta.entry),offset=exe.readUInt32LE(60)
  check(exe.readUInt16LE()===0x5a4d&&offset>=64&&offset+6<=exe.length&&exe.readUInt32LE(offset)===0x4550&&exe.readUInt16LE(offset+4)===0x8664,'Expected Windows x64')
- return {version,commit:head,htmlSha256:report.web,sumsSha256:expected}
+ return {version,commit:head,htmlSha256:report.desktop,webSha256:report.web,sumsSha256:expected}
 }
 
 export function buildId(result,app){

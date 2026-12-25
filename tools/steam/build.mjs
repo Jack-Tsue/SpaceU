@@ -23,12 +23,21 @@ if(Boolean(args.windows)!==Boolean(args.download||args.archive) || (args.downloa
   throw Error('Use no flags for local staging, or --windows with exactly one of --archive FILE or --download.')
 if(!/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(game.version))throw Error('Invalid package version')
 const target = args['test-dir'] ? join(here,'.test-stage') : join(root,'build',args.windows?'steam':'steam-app')
-const source = join(root,'dist/index.html')
+const source = join(root,'build/desktop/index.html')
 const html = readFileSync(source)
-if(!html.includes('id="scene"') || !html.includes('id="overlay"') || html.includes('@STAGE_IMAGES@') ||
+const web = readFileSync(join(root,'dist/index.html'))
+const marker = '<meta name="spaceu-desktop" content="1">'
+const versionTag = 'name="spaceu-version" content="'+game.version+'"'
+if(!web.includes(versionTag)||web.includes(marker))throw Error('Web build is missing or not the current Web version.')
+if(!html.includes(marker)||!html.includes(versionTag)||!html.includes('id="scene"') || !html.includes('id="overlay"') || html.includes('@STAGE_IMAGES@') ||
    /<(?:script|link)\b[^>]*(?:src|href)\s*=\s*["'](?!data:)/i.test(html.toString('utf8')))
-  throw Error('Run the standalone Web build first. Expected a self-contained dist/index.html.')
-const hash = sha(html)
+  throw Error('Expected a self-contained build/desktop/index.html for this version.')
+const hash = sha(html),webHash=sha(web)
+if(args.windows){
+  const report=JSON.parse(read(join(root,'build/manifest.json')))
+  if(report.tested!==true||report.version!==game.version||report.web!==webHash||report.desktop!==hash)
+    throw Error('Expected both tested Web and desktop builds from the same manifest.')
+}
 mkdirSync(dirname(target),{recursive:true})
 const temp = mkdtempSync(join(dirname(target),'.spaceu-candidate-'))
 const output = join(temp,'steam'), content = join(output,'content')
@@ -99,7 +108,7 @@ try{
   json(join(output,'candidate.json'),{
     version:game.version,target:'win32-x64',kind:args.windows?'desktop-candidate':'app-only',
     entry:args.windows?'content/SpaceU.exe':null,
-    htmlSha256:hash,runtime:args.windows?runtime:null,previewOnly:true
+    htmlSha256:hash,webSha256:webHash,runtime:args.windows?runtime:null,previewOnly:true
   })
   const files=[]
   function list(dir,prefix=''){
