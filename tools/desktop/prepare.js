@@ -16,6 +16,13 @@ export function sample(stage,seconds){
   return s
 }
 
+// The overhead camera exposes the widest stretch of coast on entry.
+// No live state, clock, audio, camera selection or flight events are touched.
+export function primeDescent(frame,level){
+  const descent=create(7,level)
+  frame(descent,descent.t,false,2)
+}
+
 // Resolve glyphs and vector instruments at the target density while the
 // opaque boot screen is up. Use private states, discard buttons and clear
 // the layer. No events, progression or visible-frame samples are generated.

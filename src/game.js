@@ -658,7 +658,12 @@ function tick(ms){
        if(flow||front)world.adapt(d)
        /*@desktop*/if(globalThis.spaceuVisuals)globalThis.spaceuVisuals.cleanFlight=m.clean&&(p==='demo'||p==='replay')
        /*@end*/if(flight)world.frame(m.s,m.s.t+post,false,m.view,post,false)
-       else world.frame(mascot,clock,true,p==='explore'?inspection.cam:0,0,p==='explore',inspection)
+       /*@desktop*/else if(p==='brief'&&m.stage===7&&globalThis.spaceuVisuals){
+         // The opaque mission card covers this draw. Reuse the overhead
+         // coast and daylight on launch instead of drawing the pad here.
+         globalThis.spaceuVisuals.primeDescent(world.frame,m.level)
+       }
+       /*@end*/else world.frame(mascot,clock,true,p==='explore'?inspection.cam:0,0,p==='explore',inspection)
        paintedAt=clock
        if(screenshot&&post>.67){capture();screenshot=false}
      }

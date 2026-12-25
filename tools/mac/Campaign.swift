@@ -22,7 +22,7 @@ enum Campaign {
       const probe=window.spaceuProbe, visuals=window.spaceuVisuals
       const canvas=document.querySelector('#scene'), gl=canvas.getContext('webgl2')
       const state=()=>document.body.dataset.play, get=id=>document.getElementById('u-'+id)
-      const view=probe.alternate?1:0
+      const view=probe.cameraIndex
       const rows=[], original=visuals.painted
       let current
       const fail=err=>{window.spaceuIssue='campaign: '+err.message}
@@ -96,7 +96,9 @@ enum Campaign {
           const button=get(id)
           if(state()===screen&&button?.dataset.screen===screen&&!document.hidden){
             button.click()
-            if(id==='demo'&&view)window.dispatchEvent(new KeyboardEvent('keydown',{code:'KeyC',key:'c'}))
+            if(id==='demo'){
+              for(let turn=0;turn<view;turn++)window.dispatchEvent(new KeyboardEvent('keydown',{code:'KeyC',key:'c'}))
+            }
             await wait(160)
             return
           }

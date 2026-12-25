@@ -94,8 +94,9 @@ func fail(_ reason: String) -> Never {
         super.init()
         comparison.navigationDelegate = self
         let args = CommandLine.arguments
-        guard !campaign || benchmark, !args.contains("--alternate") || campaign else {
-            fail("--alternate requires --benchmark --campaign")
+        let cameraFlags = ["--alternate","--third"].filter { args.contains($0) }
+        guard !campaign || benchmark, cameraFlags.count <= 1, cameraFlags.isEmpty || campaign else {
+            fail("choose at most one of --alternate or --third with --benchmark --campaign")
         }
         let overrides = ["quality","performance"].filter { args.contains("--" + $0) }
         guard overrides.count <= 1, overrides.isEmpty || benchmark else { fail("choose one --benchmark graphics mode") }
@@ -182,8 +183,9 @@ func fail(_ reason: String) -> Never {
             }
             if !measuring {
                 measuring = true
-                let alternate = CommandLine.arguments.contains("--alternate")
-                view.evaluateJavaScript("window.spaceuProbe.alternate=\(alternate);\n" + Campaign.run) { _,error in
+                let args = CommandLine.arguments
+                let cameraIndex = args.contains("--third") ? 2 : args.contains("--alternate") ? 1 : 0
+                view.evaluateJavaScript("window.spaceuProbe.cameraIndex=\(cameraIndex);\n" + Campaign.run) { _,error in
                     if error != nil { fail("unable to run campaign") }
                 }
             }

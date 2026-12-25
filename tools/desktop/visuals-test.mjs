@@ -7,7 +7,7 @@ import * as T from 'three'
 import {makeLaunchPlume} from './launch-plume.js'
 import {makeCinema,feedPass} from './cinema.js'
 import {sunlight,track,cameraEpoch} from './geography.js'
-import {prime,primeInstruments,sample} from './prepare.js'
+import {prime,primeInstruments,primeDescent,sample} from './prepare.js'
 import {distanceAt,spacing,travel} from '../../src/payload.js'
 import {pressure,primeEffects,createMixer} from '../../src/foley.js'
 import {radiance} from './entry-heat.js'
@@ -355,6 +355,19 @@ test('preparing effects preserves the ignition samples and starts no audio sourc
    assert.deepEqual(buffer.getChannelData(0),pcm)
    assert.equal(mix.prepare(name),buffer)
  }
+})
+
+test('descent briefing primes a fresh overhead pass at each difficulty without advancing the flight',()=>{
+ const seen=[]
+ for(const level of [0,1,2,0]){
+   primeDescent((state,time,menu,view)=>{
+     assert.deepEqual([state.stage,state.t,state.h,state.limit,time,menu,view],[7,0,12000,[32,24,18][level],0,false,2])
+     assert.ok(!seen.includes(state))
+     seen.push(state)
+     state.h=0
+   },level)
+ }
+ assert.equal(seen.length,4)
 })
 
 test('instrument warmup uses isolated flights, restores the canvas and clears it even if a paint fails',()=>{
