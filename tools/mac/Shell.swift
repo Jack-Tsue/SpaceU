@@ -158,8 +158,9 @@ let home = URL(string: "spaceu://game/index.html")!
             edit.addItem(withTitle: chinese ? cn : en, action: Selector(action), keyEquivalent: key)
         }
         _ = submenu(chinese ? "画质" : "Graphics", quality)
-        for (index, title) in (chinese ? ["自动", "画质优先", "性能优先"] : ["Automatic", "Quality", "Performance"]).enumerated() {
-            let item = quality.addItem(withTitle: title, action: #selector(choose(_:)), keyEquivalent: "")
+        let labels: [String] = chinese ? ["自动", "画质优先", "性能优先"] : ["Automatic", "Quality", "Performance"]
+        for index in labels.indices {
+            let item = quality.addItem(withTitle: labels[index], action: #selector(choose(_:)), keyEquivalent: "")
             item.tag = index
             item.target = self
         }
@@ -212,12 +213,10 @@ let home = URL(string: "spaceu://game/index.html")!
         window.contentView = view
         window.delegate = self
         window.makeFirstResponder(view)
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate()
         if checking {
-            window.orderFrontRegardless()
             verifier = Verification(view: view, store: store, change: { [weak self] in self?.setMode($0) })
-        } else {
-            window.makeKeyAndOrderFront(nil)
-            NSApp.activate()
         }
         for note in [Notification.Name.NSProcessInfoPowerStateDidChange, ProcessInfo.thermalStateDidChangeNotification,
                      NSApplication.didChangeScreenParametersNotification] {
@@ -261,7 +260,7 @@ let home = URL(string: "spaceu://game/index.html")!
     @MainActor static func main() {
         let app = NSApplication.shared
         let shell = Shell()
-        app.setActivationPolicy(shell.checking ? .accessory : .regular)
+        app.setActivationPolicy(.regular)
         app.delegate = shell
         withExtendedLifetime(shell) { app.run() }
     }

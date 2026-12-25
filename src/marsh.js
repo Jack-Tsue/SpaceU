@@ -61,9 +61,13 @@ export function habitat(parent,at,small,aerial,uniforms,airCode){
   }
   // Sink all margins beneath terrain. A short up-sun horizon test darkens
   // contact zones and the sheltered side of each clump beyond shadow range.
-  for(let j=1;j<h-1;j++)for(let i=1;i<w-1;i++){
+  /*@desktop*/const sx=3*Math.sign(uniforms?.sunlight?.value?.x??-1)
+  const sz=3*w*Math.sign(uniforms?.sunlight?.value?.z??1)
+  /*@end*/for(let j=1;j<h-1;j++)for(let i=1;i<w-1;i++){
     const k=i+w*j,t=k*3
-    const gap=max(0,pos[t+4]-pos[t+1],pos[t-3*w+1]-pos[t+1],pos[t-3*w+4]-pos[t+1])
+    const gap=/*@desktop*/globalThis.spaceuVisuals?
+      max(0,pos[t+1+sx]-pos[t+1],pos[t+1+sz]-pos[t+1],pos[t+1+sx+sz]-pos[t+1]):
+      /*@end*/max(0,pos[t+4]-pos[t+1],pos[t-3*w+1]-pos[t+1],pos[t-3*w+4]-pos[t+1])
     data[t+1]*=1.-.47*clamp(gap/(xs[i+1]-xs[i])-.08)
     const ids=tiles[floor(3*j/h)*3+floor(3*i/w)]
     const a=k+1,b=k+w,c=b+1
@@ -97,7 +101,25 @@ export function habitat(parent,at,small,aerial,uniforms,airCode){
         float tint=clamp(.67+tuft+.17*a.b,0.,1.);
         vec3 leaf=base*(.47+.77*tint)*max(field.g,.56)*(.79+.33*tip);
         vec3 direct=vec3(1.39,1.16,.88)*max(dot(n,sunlight),.0)*illumination(p,uSeconds);
-        vec3 radiance=leaf*(vec3(.385,.435,.525)+direct);
+        vec3 radiance=leaf*(vec3(.385,.435,.525)+direct);/*@desktop*/${globalThis.spaceuVisuals?`
+        // Treat the canopy as a layer of leaves. Cooler recessed stems,
+        // dry tips and sunlight through the far edges of clumps stay
+        // distinct even when the individual blades leave the pixel grid.
+        vec3 patchColor=rough(mat2(.023,.035,-.061,.014)*p);
+        vec3 tussock=rough(p*.214+patchColor.rg*.69);
+        float straw=smoothstep(.13,.98,field.r+.45*patchColor.g+.28*tussock.b);
+        vec3 blades=mix(vec3(.063,.081,.042),vec3(.169,.154,.085),straw);
+        blades*=max(field.g,.57)*(.81+.31*tip)*(.68+.49*tint+.20*patchColor.x+.19*tussock.b);
+        vec3 facet=normalize(n+vec3(tussock.r,0.,tussock.g)*(.39+.21*surfaceDetail));
+        float face=max(0.,dot(facet,sunlight));
+        float scatter=pow(max(0.,dot(eye/dist,sunlight)),3.);
+        float fringe=smoothstep(.18,.84,tip+.41*tuft+.32*tussock.r);
+        float rays=illumination(p,uSeconds);
+        vec3 ambient=vec3(.41,.46,.515)*(.76+.24*tip);
+        vec3 beam=vec3(1.21,1.14,.97)*face;
+        vec3 transmitted=vec3(.041,.036,.015)*scatter*fringe*(.74+.53*straw);
+        radiance=blades*ambient+(blades*beam+transmitted)*rays;
+        `:''}/*@end*/
         gl_FragColor=vec4(haze(radiance,eye/dist,dist),1.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>

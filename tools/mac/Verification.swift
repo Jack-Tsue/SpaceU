@@ -12,7 +12,8 @@ func fail(_ reason: String) -> Never {
     static let probe = """
     (() => {
       const scene = document.querySelector('#scene'), hud = document.querySelector('#overlay').getContext('2d')
-      const probe = window.spaceuProbe = {drawn:false}
+      const probe = window.spaceuProbe = {drawn:false,visibilityEpoch:0}
+      document.addEventListener('visibilitychange',()=>probe.visibilityEpoch++)
       async function testImages() {
         const sample = document.createElement('canvas')
         sample.width=sample.height=8
@@ -54,11 +55,11 @@ func fail(_ reason: String) -> Never {
       const d=document.documentElement.dataset, scene=document.querySelector('#scene')
       const v=window.spaceuVisuals, h=window.__SPACEU_HOST__
       return {ready:d.spaceuDesktop==='ready', webgl:spaceuProbe.drawn, mode:d.spaceuMode||'',
-        profile:d.spaceuProfile||'', screen:document.body.dataset.play, frames:v?.frames||0,
+        profile:d.spaceuProfile||'', camera:d.spaceuCamera||'', screen:document.body.dataset.play, frames:v?.frames||0,
         renderScale:v?.scale||0, width:scene.width, height:scene.height, host:h,
         bridge:typeof window.webkit.messageHandlers.saveImage?.postMessage==='function', images:!!spaceuProbe.images,
         isolated:typeof window.require==='undefined' && typeof window.process==='undefined',
-        visible:!document.hidden, problem:window.spaceuIssue||'', now:performance.now()}
+        visible:!document.hidden, epoch:spaceuProbe.visibilityEpoch, problem:window.spaceuIssue||'', now:performance.now()}
     })()
     """
     private let view: WKWebView
@@ -72,7 +73,7 @@ func fail(_ reason: String) -> Never {
     private let marker = "spaceu-check-" + UUID().uuidString
     private let comparison: WKWebView
     private var storageVerified = false
-    private var beginning: (time: Double, frames: Int)?
+    private var beginning: (time: Double, frames: Int, epoch: Int)?
     private var report: [String: Any] = [:]
     private var last = "initialization"
 
@@ -133,7 +134,7 @@ func fail(_ reason: String) -> Never {
         if let problem = r["problem"] as? String, !problem.isEmpty { fail(problem) }
         guard r["bridge"] as? Bool == true, r["isolated"] as? Bool == true,
               let host = r["host"] as? [String: Any], host["platform"] as? String == "mac" else { fail("host isolation") }
-        last = "\(screen) / game readiness"
+        last = "\(screen) / first draw \(r["ready"] as? Bool == true), images \(r["images"] as? Bool == true), visible \(r["visible"] as? Bool == true)"
         guard r["ready"] as? Bool == true, r["images"] as? Bool == true else { again(); return }
         last = "\(screen) / WebGL first frame"
         guard r["webgl"] as? Bool == true, let frames = r["frames"] as? Int, frames > 0 else {
@@ -143,6 +144,7 @@ func fail(_ reason: String) -> Never {
         }
         guard let mode = r["mode"] as? String, let profile = r["profile"] as? String,
               ["high","balanced","low"].contains(profile) else { fail("unknown profile") }
+        guard let camera = r["camera"] as? String, ["direct","hdr"].contains(camera) else { fail("unknown camera path") }
         if stage < modes.count {
             last = "graphics mode \(modes[stage])"
             guard mode == modes[stage], mode == host["mode"] as? String, frames != previousFrames else { again(); return }
@@ -167,8 +169,12 @@ func fail(_ reason: String) -> Never {
                 again()
                 return
             }
-            guard let now = r["now"] as? Double else { fail("missing timing data") }
-            if beginning == nil { beginning = (now, frames) }
+            // Occluded WebKit windows suspend animation callbacks. Discard the
+            // entire interrupted interval, even when hiding between two polls.
+            last = "five seconds of continuous visible flight"
+            guard r["visible"] as? Bool == true else { beginning = nil; again(); return }
+            guard let now = r["now"] as? Double, let epoch = r["epoch"] as? Int else { fail("missing timing data") }
+            if beginning?.epoch != epoch { beginning = (now, frames, epoch) }
             let sample = beginning!, elapsed = now - sample.time
             if elapsed < 5000 { again(); return }
             let count = frames - sample.frames

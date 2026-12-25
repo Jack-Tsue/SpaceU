@@ -34,7 +34,7 @@ export async function setup(canvas){
  const scene=new T.Scene(),cam=new T.PerspectiveCamera(40,1,1.4,52000)
  const district=new T.Group()
  district.rotation.y=-.62025;scene.add(district)
- const localSun=V(.74,.34,-.583).normalize()
+ const localSun=/*@desktop*/globalThis.spaceuVisuals?V(...globalThis.spaceuVisuals.sunlight()):/*@end*/V(.74,.34,-.583).normalize()
  const sunDir=localSun.clone().applyQuaternion(district.quaternion)
  const air=makeAir(scene,renderer,sunDir)
  scene.fog=new T.FogExp2(new T.Color(.52,.58,.635),.000276)
@@ -43,7 +43,7 @@ export async function setup(canvas){
  const skyMap=new T.WebGLCubeRenderTarget(/*@desktop*/globalThis.spaceuVisuals?globalThis.spaceuVisuals.sky:/*@end*/lightDevice?64:160,{type:renderer.extensions.has('EXT_color_buffer_float')?T.HalfFloatType:T.UnsignedByteType,generateMipmaps:true,minFilter:T.LinearMipmapLinearFilter})
  const skyProbe=new T.CubeCamera(.4,52000,skyMap)
  skyProbe.update(renderer,scene)
- const flight=Promise.all([makeCoast(district,localSun,air.horizon,lightDevice,pending),models])
+ const flight=Promise.all([makeCoast(district,localSun,air.horizon,lightDevice,pending),models/*@desktop*/,globalThis.spaceuVisuals?.earth(T)/*@end*/])
  const sun=new T.DirectionalLight(0xffd7a4,4.86)
  sun.target.position.set(0,73,0);sun.position.copy(sun.target.position).addScaledVector(sunDir,450);sun.castShadow=true
  Object.assign(sun.shadow.camera,{left:-434,right:310,top:193,bottom:-229,near:8,far:1610})
@@ -51,14 +51,21 @@ export async function setup(canvas){
  renderer.shadowMap.type=T.PCFSoftShadowMap
  const fill=new T.DirectionalLight(0xb5cfee,.79);fill.position.set(-98,145,105)
  scene.add(sun,sun.target,fill,new T.HemisphereLight(0xc5d6ee,0x88796b,1.0))
- const mount=makeMount();scene.add(mount);addSite(district);addHardscape(district,lightDevice)
+/*@desktop*/ const visuals=globalThis.spaceuVisuals
+ const cinema=visuals?.makeCinema(T,renderer,visuals)
+ if(visuals){
+   visuals.sunDir=sunDir
+   fill.position.set(130,116,-70);fill.color.setHex(0xc0d7ef)
+   sun.shadow.camera.near=1
+ }
+/*@end*/ const mount=makeMount();scene.add(mount);addSite(district);addHardscape(district,lightDevice)
  const first=makeTower()
  first.position.set(358-26,0,90)
  first.scale.y=.933
  first.children.forEach(child=>{if(child.name.endsWith('stabilizer'))child.visible=false})
  district.add(first)
  const tower=makeTower(),rocket=new T.Group()
- const [coast]=await flight.catch(e=>{renderer.dispose();throw e})
+ const [coast/*@desktop*/,,planet/*@end*/]=await flight.catch(e=>{renderer.dispose();throw e})
  coast.setSky(skyMap.texture,air.cloudLight)
  const booster=makeRocket(),ship=makeStarship()
  rocket.add(booster,ship)
@@ -91,11 +98,23 @@ export async function setup(canvas){
  district.traverse(node=>{
    if(node.name==='Dune scrub / marsh canopy'||node.name==='Low windswept salt grass')vegetation.push(node)
  })
- scene.add(rocket)
+/*@desktop*/ visuals?.enhanceSteel(T,rocket,ship,booster)
+/*@end*/ scene.add(rocket)
  let exhibit
  const effects=makeFX(scene,rocket,ship)
  const feeds=makeFeed(renderer,scene,ship,rocket),glass=makeGlass(renderer)
- const orbit=makeOrbit(scene,rocket,booster,ship,sun,fill,sunDir,[district,mount,tower])
+ const orbit=makeOrbit(scene,rocket,booster,ship,sun,fill,sunDir,[district,mount,tower]/*@desktop*/,planet/*@end*/)/*@desktop*/
+ let solarEpoch=0
+ function setDaylight(stage){
+   const epoch=stage===4?380:stage===7?80947:stage===8?81129:0
+   if(epoch===solarEpoch)return
+   solarEpoch=epoch
+   localSun.fromArray(visuals.sunlight(epoch))
+   sunDir.copy(localSun).applyQuaternion(district.quaternion)
+   air.setSun(sunDir)
+   shadowPose=-1
+ }
+/*@end*/
  let w,h,ar,dpr,small,quality=1,slow=0,fast=0
  function resize(){
    w=innerWidth;h=innerHeight;ar=w/h;small=ar<1.09;cam.aspect=ar
@@ -169,7 +188,8 @@ export async function setup(canvas){
      time=t;menu=false;explore=false
    }
    const stage=menu?0:s.stage||0
-   const remote=orbit.tune(stage,s,time,post)
+/*@desktop*/   if(visuals)setDaylight(stage)
+/*@end*/   const remote=orbit.tune(stage,s,time,post)
    const airborne=stage!==0&&stage!==4&&stage!==8
    let rollCam=0
    const won=s.done==='caught'||s.done==='win', failed=s.done&&!won
@@ -334,13 +354,14 @@ export async function setup(canvas){
    if(!remote){coast.update(time,cam);air.update(time,cam)}
    const exposure=renderer.toneMappingExposure
    if(onBoard)renderer.toneMappingExposure=.69
-   try{renderer.render(scene,cam)}finally{renderer.toneMappingExposure=exposure}
+   try{/*@desktop*/if(cinema)cinema(scene,cam,sun,remote);else /*@end*/renderer.render(scene,cam)}finally{renderer.toneMappingExposure=exposure}
    if(flight)glass(w,h,touch,watch)
    else if(document.body.dataset.play==='explore')glass(w,h,touch,false,true)
  }
  function photo(){
    // Re-render on demand without preserving a large colour buffer all flight.
-   renderer.render(scene,cam)
+/*@desktop*/   if(cinema)cinema(scene,cam,sun,!sun.castShadow);else
+/*@end*/   renderer.render(scene,cam)
    downloadPhoto(canvas,selected)
  }
  function upgrade(){

@@ -136,7 +136,8 @@ export function makeFX(scene,rocket,upperStage){
  }
  // Two instanced draws at hot staging, one during any single-stage burn.
  const lower=bank(booster,false),upper=bank(upperStage,true)
- function burn({jet,glow},count,power,reach,time,vacuum){
+/*@desktop*/ const launch=globalThis.spaceuVisuals?.makeLaunchPlume?.(scene,booster,lower.jet.geometry,field)
+/*@end*/ function burn({jet,glow},count,power,reach,time,vacuum){
    jet.visible=glow.visible=count>0&&power>0
    jet.geometry.instanceCount=count
    if(!jet.visible)return
@@ -179,7 +180,8 @@ export function makeFX(scene,rocket,upperStage){
       }
    }
    if(stack){
-     lower.jet.visible=upper.jet.visible=lower.glow.visible=upper.glow.visible=false
+/*@desktop*/     launch?.hide()
+/*@end*/     lower.jet.visible=upper.jet.visible=lower.glow.visible=upper.glow.visible=false
      flash.visible=metal.visible=false;light.intensity=0
      explosion.forEach(m=>m.s.visible=false)
      for(let i=0;i<vapours.length;i++){
@@ -211,10 +213,19 @@ export function makeFX(scene,rocket,upperStage){
    light.position.copy(shine.applyQuaternion(emitting.quaternion).add(emitting.position))
    light.color.setHex(vacuum?0x8ebafa:0xffa452)
    light.intensity=(state.booster===33?2100:160)*pow*flicker
-   const base=stage===1?pow*clip((291-s.h)/212): (menu?.53:clip((62-s.h)/47))*Math.max(pow,.45*clip(1-post/4))
+/*@desktop*/   if(launch){
+     if(stage===1){
+       lower.jet.visible=lower.glow.visible=false
+       light.intensity=4900*pow*flicker
+       light.color.setHex(0xffb67a)
+       launch.update(s,time,boost,flicker,cam,post)
+     }else launch.hide()
+   }
+/*@end*/   const base=stage===1?pow*clip((291-s.h)/212): (menu?.53:clip((62-s.h)/47))*Math.max(pow,.45*clip(1-post/4))
    for(let i=0;i<vapours.length;i++){
      const {s:b,a,phase,v}=vapours[i]
-     const t=(time*(.16+v*.12)+phase)%1
+/*@desktop*/     if(launch&&stage===1){b.visible=false;continue}
+/*@end*/     const t=(time*(.16+v*.12)+phase)%1
      let width,alpha
      if(i<31){
        const radius=4+t*(stage===1?99:63)

@@ -36,7 +36,7 @@ function grainMap(){
  tex.magFilter=T.LinearFilter;tex.minFilter=T.LinearMipmapLinearFilter
  return tex
 }
-function grid(axis,water,zAxis,depths,region){
+function grid(axis,water,zAxis,depths,region/*@desktop*/,sun/*@end*/){
  const side=axis.length,rows=zAxis.length,count=side*rows,p=new Float32Array(3*count),data=new Float32Array(3*count),indices=new Uint32Array(6*(side-1)*(rows-1))
  let k=0,f=0
  for(const z of zAxis)for(const x of axis){
@@ -69,7 +69,11 @@ function grid(axis,water,zAxis,depths,region){
    g.computeVertexNormals()
    // Bent light over the dunes. Measure the horizon towards the sun and
    // local concavity at three scales without resampling the survey.
-   const exposure=new Uint8Array(count*2).fill(255)
+   const exposure=new Uint8Array(count*2).fill(255)/*@desktop*/
+   const desktopSun=globalThis.spaceuVisuals&&sun
+   const rise=desktopSun?sun.y/Math.hypot(sun.x,sun.z):0
+   const lateral=desktopSun?Math.abs(sun.z/sun.x):0
+   /*@end*/
    for(let j=6;j<rows-6;j++)for(let i=6;i<side-6;i++){
      const id=j*side+i,k=id*3+1,y=p[k]
      if(data[id*3+2]>.99||y<tide-.25||Math.abs(axis[i])>4400)continue
@@ -78,7 +82,16 @@ function grid(axis,water,zAxis,depths,region){
        const dx=axis[i+l]-axis[i],dz=zAxis[j]-zAxis[j-l]
        const dif=(p[k+3*l]+p[k-3*l]-2*y)/dx+(p[k-3*l*side]+p[k+3*l*side]-2*y)/dz
        cavity+=max(0,dif)
-       const u=Math.min(6,Math.max(1,Math.round(.787*dx/dz*l)))
+       /*@desktop*/if(desktopSun){
+         // Trace towards the desktop sun, allowing for unequal grid spacing.
+         const ix=i+Math.sign(sun.x)*l
+         const run=Math.abs(axis[ix]-axis[i])
+         const iz=j+Math.sign(sun.z)*min(6,max(1,Math.round(lateral*run*l/dz)))
+         const slope=(p[3*(ix+iz*side)+1]-y)/Math.hypot(run,zAxis[j]-zAxis[iz])
+         occlusion=max(occlusion,smooth(rise-.066,rise+.074,slope))
+         continue
+       }
+       /*@end*/const u=Math.min(6,Math.max(1,Math.round(.787*dx/dz*l)))
        const hor=(p[k+3*l-3*u*side]-y)/Math.hypot(dx,zAxis[j]-zAxis[j-u])
        occlusion=max(occlusion,smooth(.215,.395,hor))
      }
@@ -107,7 +120,13 @@ const airCode=`
  vec3 haze(vec3 color,vec3 dir,float distanceToCamera){
    float solar=pow(max(0.,dot(dir,sunlight)),5.);
    vec3 tint=mix(vec3(.25,.38,.50),horizon,max(.17+.7*solar,smoothstep(7300.,18000.,distanceToCamera)));
-   float depth=distanceToCamera*(.000149+solar*.000039);
+   float depth=distanceToCamera*(.000149+solar*.000039);/*@desktop*/${globalThis.spaceuVisuals?`
+   // Keep the local dunes in clear air. Forward scatter builds mainly over
+   // the far shore where the line of sight traverses the marine haze.
+   float path=smoothstep(750.,10000.,distanceToCamera);
+   depth=distanceToCamera*(.000069+.000092*path+.000021*solar);
+   tint=mix(vec3(.264,.319,.372),horizon,
+            max((.055+.46*solar)*(.44+.56*path),smoothstep(5600.,14500.,distanceToCamera)));`:''}/*@end*/
    vec3 t=exp(-vec3(.78,1.,1.25)*depth);
    return mix(mix(tint,color,t),horizon,smoothstep(15800.,26000.,distanceToCamera));
  }
@@ -235,10 +254,37 @@ const terrainFS=airCode+`
    // Preserve recognizable vegetation and dune relief over the middle
    // distance without sharpening the survey's baked-in vehicle shadows.
    float reliefScale=surfaceDetail*(1.-engineering)*(1.-smoothstep(850.,3600.,dist));
-   micro*=1.+reliefScale*(.16*drift.b+.11*a.g-.22*(1.-reach.x));`:''}/*@end*/
+   micro*=1.+reliefScale*(.16*drift.b+.11*a.g-.22*(1.-reach.x));
+   // Low marsh, dune grass and exposed sand follow the measured contours.
+   // Retain the aerial luminance variations and the cleared service strips.
+   float wild=(1.-engineering)*(1.-coast)*smoothstep(.025,.30,low);
+   float lightness=dot(soil,luma);
+   float sward=wild*(1.-smoothstep(.107,.253,lightness+.029*a.b-.042*drift.r));
+   float clumps=.53*drift.g+.32*basin.b+.43*a.b+.22*b.g;
+   float dryGrass=smoothstep(.12,1.33,low+1.65*clumps);
+   vec3 leaves=mix(vec3(.84,1.03,.72),vec3(1.12,1.04,.72),dryGrass);
+   soil=mix(soil,leaves*(.031+.88*lightness),.72*sward);
+   soil*=1.+sward*(.38*clumps+.13*a.r-.15*(1.-reach.x));
+   // Airborne views integrate many small plants and shadows per pixel.
+   // Retain close relief but avoid double shading the aerial photography.
+   float aerialView=smoothstep(.48,3.9,footprint);
+   micro=mix(micro,1.,.37*sward*aerialView);
+   // Broad windrows resolve beyond the fine photographic detail. Their
+   // height feeds the same world-space gradient as the close sand ripples.
+   float tuftBand=1.-smoothstep(2.,16.,footprint);
+   float ridges=.42*drift.g+.69*a.b+.19*b.g;
+   bump+=sward*tuftBand*(.88+.34*surfaceDetail)*ridges*(1.-.51*aerialView);
+   float strand=coast*(1.-glaze);
+   bump+=strand*tuftBand*(.097*wind+.17*drift.r+.079*a.g);
+   soil*=mix(vec3(1.),vec3(.99,1.,1.035),strand);
+   // Darken the tidal boundary, leaving a narrow glistening silt band.
+   float verge=(1.-coast)*(1.-engineering)*(1.-smoothstep(.01,.29,wetHeight));
+   soil*=mix(vec3(1.),vec3(.45,.63,.64),verge);
+   glaze=max(glaze,.68*verge);`:''}/*@end*/
    vec3 N=surfaceNormal(pointW,normalize(normalW),bump);
    vec3 direct=vec3(1.91,1.486,1.073)*max(dot(N,sunlight),0.);
-   float sky=(.71+.29*N.y)*reach.x;
+   float sky=(.71+.29*N.y)*reach.x;/*@desktop*/${globalThis.spaceuVisuals?`
+   direct=vec3(1.38,1.25,1.06)*max(dot(N,sunlight),0.);`:''}/*@end*/
    float shade=1.;
    #if defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 0
      DirectionalLightShadow shadow=directionalLightShadows[0];
@@ -251,7 +297,12 @@ const terrainFS=airCode+`
    float moss=(1.-engineering)*(1.-coast)*smoothstep(.21,.62,low+.12*drift.z)*veg;
    soil*=1.+(.22*b.g+.19*c.g+.18*d.r+.26*fleck+.11*drift.r)*mix(.79,.39,engineering)+moss*(b.r*.4+c.b*.21);
    vec3 lit=soil*micro*(vec3(.269,.327,.427)*sky+direct*shade);
-   float film=glaze*.88+damp*.10;
+   /*@desktop*/${globalThis.spaceuVisuals?`
+   lit+=soil*micro*sky*vec3(.109,.094,.061);
+   // Translucent seed heads catch the low sun at the edge of a dune.
+   float backlight=pow(max(0.,dot(dir,sunlight)),4.);
+   lit+=vec3(.036,.032,.015)*sward*shade*backlight*smoothstep(-.22,.29,clumps);
+   `:''}/*@end*/float film=glaze*.88+damp*.10;
    vec3 reflection=reflect(dir,N);
    float schlick=.024+.80*pow(1.-clamp(dot(-dir,N),0.,1.),5.);
    float gleam=max(dot(reflection,sunlight),0.);
@@ -379,7 +430,7 @@ export async function makeCoast(scene,sunDir,horizon,small=false,pending=loadCoa
 /*@end*/ const {axis,beachGrid}=axes(small)
  // Sample the ground only once. Preserve the pre-rounding depth for breakers.
  const depths=new Float32Array(beachGrid.length*axis.length)
- const land=grid(beachGrid,false,axis,depths),sea=grid(beachGrid,true,axis,depths,land.attributes.region.array)
+ const land=grid(beachGrid,false,axis,depths/*@desktop*/,null,sunDir/*@end*/),sea=grid(beachGrid,true,axis,depths,land.attributes.region.array)
  endSurvey()
  const ground=new T.Mesh(land,new T.ShaderMaterial({lights:true,uniforms:{...T.UniformsUtils.clone(T.UniformsLib.lights),...uniforms},vertexShader:terrainVS,fragmentShader:terrainFS}))
  ground.receiveShadow=true

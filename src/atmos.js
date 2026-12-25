@@ -91,7 +91,13 @@ float cloudShape(vec3 p){
   q.x-=.036*y;
   vec4 t=turb(q+vec3(.364,.188,.217));
   float base=.41*t.r+.34*t.g+.25*t.a+.48*(w.r-.5)+.11*(w.g-.455);
-  return base+.32*(cloudBank-1.)-.548;
+/*@desktop*/${globalThis.spaceuVisuals?`
+  // Fractured maritime cumulus on the same advected density field used for
+  // the reflected sky and the shadow map. Keep gaps for direct sun.
+  vec4 convection=turb(p.zxy*vec3(.056,.063,.096)+vec3(.29,.43,.2));
+  base+=-.062+.17*(convection.r-.5)+.055*(convection.g-.5);
+  base+=.014*cloudBank*(1.-smoothstep(.32,1.,y));
+  `:''}/*@end*/  return base+.32*(cloudBank-1.)-.548;
 }
 float shadowAir(vec3 point){
   float a=satA((cloudShape(point+toSun*.115)-.02)*6.);
@@ -151,7 +157,10 @@ vec4 clouds(vec3 d){
     trans*=1.-absorbed;
     if(trans<.012)break;
   }
-  return vec4(accum,1.-trans)*smoothstep(.018,.091,d.y);
+/*@desktop*/${globalThis.spaceuVisuals?`
+  accum*=vec3(1.2,1.05,1.27);
+  accum.z=min(accum.z,1.-trans);
+  `:''}/*@end*/  return vec4(accum,1.-trans)*smoothstep(.018,.091,d.y);
 }
 `
 const resolve=`
@@ -175,7 +184,16 @@ vec3 scatterSky(vec3 d,float mu){
   color+=smoothstep(0.,.044,h)*(
     vec3(1.,.49,.192)*(.019*phaseMie(mu,.786)+.010*phaseMie(mu,.924))
     +vec3(.71,.201,.046)*side*exp(-6.9*h));
-  return color;
+/*@desktop*/${globalThis.spaceuVisuals?`
+  // Daylight over the Gulf. Longer optical paths desaturate the horizon.
+  vec3 dome=mix(vec3(.063,.186,.397),vec3(.02,.079,.198),smoothstep(.19,.86,h));
+  color=mix(horizonAir,dome,1.-exp(-h*9.7));
+  color+=vec3(.82,.841,.86)*(.023*phaseMie(mu,.72)+.004*phaseMie(mu,.91))*smoothstep(0.,.18,h);
+  vec3 cusp=turb(vec3(d.xz*1.36+vec2(h*3.1,.2),h*4.3)).rgb;
+  float heightMist=(h-.048-.045*(cusp.x-.47))*36.;
+  float mist=exp(-heightMist*heightMist);
+  color=mix(color,vec3(.427,.47,.529),mist*.49*smoothstep(.23,.68,cusp.r+.38*cusp.b-.19));
+  `:''}/*@end*/  return color;
 }
 // Sheared upper tropospheric streamers crossing the camera ray at 7.8 km.
 float cirrus(vec3 d){
@@ -214,7 +232,13 @@ void main(){
   vec3 ambient=vec3(.224,.305,.437);
   vec3 sunlight=vec3(1.87,1.003,.475)*(.82+.23*phaseMie(mu,.72));
   vec3 result=sky*(1.-v.z)+shadow*v.z+ambient*v.x+sunlight*v.y;
-  float glow=(1.-v.a)*(1.-v.a);
+/*@desktop*/${globalThis.spaceuVisuals?`
+  vec3 underside=vec3(.195,.223,.278)+vec3(.12,.105,.10)*facing;
+  vec3 scattered=vec3(.289,.354,.428)*v.x;
+  vec3 sunbeam=vec3(1.29,1.18,1.04)*(.72+.216*phaseMie(mu,.665))*v.y;
+  vec3 silver=vec3(1.25,1.06,.964)*pow(max(0.,mu),14.)*v.a*(1.-v.a);
+  result=sky*(1.-v.z)+underside*v.z+scattered+sunbeam+silver;
+  `:''}/*@end*/  float glow=(1.-v.a)*(1.-v.a);
   float disk=1.-smoothstep(.0042,.0065,s);
   result+=vec3(1.,.567,.174)*glow*(1.-.77*ice)*(20.*disk+1.7*exp(-31.*s));
   result+=vec3((interleave(gl_FragCoord.xy)-.5)*.003);
@@ -225,7 +249,7 @@ void main(){
 `
 
 export function makeAir(scene,renderer,sunDir){
-  const horizon=new T.Color(1.09,.623,.335)
+  const horizon=/*@desktop*/globalThis.spaceuVisuals?new T.Color(.312,.382,.471):/*@end*/new T.Color(1.09,.623,.335)
   const small=typeof navigator!=='undefined'&&navigator.maxTouchPoints>1
   const shared={
     field:{value:airNoise()},clockAir:{value:0},toSun:{value:sunDir.clone().normalize()}
@@ -288,7 +312,7 @@ export function makeAir(scene,renderer,sunDir){
   // Trace sunlight through the same cloud density as the visible sky.
   // Since the field advects as a whole the ground only needs to translate
   // this cache. A 9 km square is sufficient for the visible tidal flats.
-  const size=small?180:336
+  const size=/*@desktop*/globalThis.spaceuVisuals?640:/*@end*/small?180:336
   const shade=new T.WebGLRenderTarget(size,size,{depthBuffer:false,stencilBuffer:false,
     minFilter:T.LinearFilter,magFilter:T.LinearFilter,generateMipmaps:false})
   shade.texture.name='Sun transmittance over the coastal plain'
@@ -316,6 +340,12 @@ export function makeAir(scene,renderer,sunDir){
   renderer.setRenderTarget(shade)
   renderer.render(skyPlate,new T.OrthographicCamera(-1,1,1,-1,.1,2))
   renderer.setRenderTarget(previous)
-  sheet.material.dispose();sheet.geometry.dispose()
+/*@desktop*/  if(globalThis.spaceuVisuals)return {update,horizon,cloudLight:shade.texture,setSun(dir){
+    shared.toSun.value.copy(dir)
+    const before=renderer.getRenderTarget()
+    try{renderer.setRenderTarget(shade);renderer.render(skyPlate,new T.OrthographicCamera(-1,1,1,-1,.1,2))}
+    finally{renderer.setRenderTarget(before)}
+  }}
+/*@end*/  sheet.material.dispose();sheet.geometry.dispose()
   return {update,horizon,cloudLight:shade.texture}
 }

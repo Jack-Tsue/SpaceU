@@ -52,7 +52,9 @@ vec3 bank(vec2 p,float coverage){
 `
 
 const orbitalSky=lib+`
-uniform float alt,drift,daylight;
+uniform float alt,drift,daylight;/*@desktop*/${globalThis.spaceuVisuals?`
+uniform sampler2D earthAlbedo;
+uniform mat3 earthFrame;`:''}/*@end*/
 varying vec3 ray;
 const float R=6371.;
 float star(vec2 p){
@@ -102,16 +104,36 @@ void main(){
      vec2 pp=km/626.;
      float weather=mainWind.g*.052-.035-.055*smoothstep(105.,188.,alt);
      weather-=.08*(1.-daylight)+.056*daylight*(1.-smoothstep(66.,112.,alt));
-     vec3 sky=bank(pp,.004+weather);
+/*@desktop*/${globalThis.spaceuVisuals?`
+     weather-=.115*(1.-smoothstep(4.,32.,alt));
+     `:''}/*@end*/     vec3 sky=bank(pp,.004+weather);
      vec3 shade=bank(pp+vec2(-.004,.005),.011+weather);
      vec3 ground=mix(land,sea,water);
      vec3 surfaceNormal=normalize(vec3(dist*dir.x,R+alt+dist*dir.y,dist*dir.z));
-     float glint=max(0.,dot(reflect(dir,surfaceNormal),sun));
+/*@desktop*/${globalThis.spaceuVisuals?`
+     // Project the Earth intersection onto NASA's geographic grid. The
+     // moving cloud field stays separate from the underlying shoreline.
+     vec3 ecef=normalize(earthFrame*surfaceNormal);
+     vec2 geo=vec2(.5+atan(ecef.y,ecef.x)/6.28318530718,.5+asin(clamp(ecef.z,-1.,1.))/3.14159265359);
+     vec3 atlas=textureLod(earthAlbedo,geo,0.).rgb;
+     water=smoothstep(.001,.012,atlas.b-atlas.r);
+     vec3 coastColor=mix(atlas*1.46,vec3(.004,.027,.059)+atlas*vec3(.21,.31,.29),water);
+     ground=coastColor*(.73+.47*hill.g+.34*(tiny.b-.5));
+     `:''}/*@end*/     float glint=max(0.,dot(reflect(dir,surfaceNormal),sun));
      ground+=vec3(.892,.676,.432)*water*(.32*pow(glint,68.)+1.7*pow(glint,405.))*(.63+.76*tiny.r);
      ground*=1.-.68*shade.z;
      float ridge=clamp((sky.x-shade.x)*3.7,-.57,.63);
      vec3 cloud=mix(vec3(.282,.409,.61),vec3(1.04,1.05,1.09),limit(.53+ridge+.85*(sky.y-.72)));
-     vec3 sphere=mix(ground,cloud*sky.y,sky.x*.94);
+/*@desktop*/${globalThis.spaceuVisuals?`
+     // Resolve high cirrus above the main deck, with a separate sunward rim.
+     vec3 lee=bank(pp+vec2(.012,-.009),weather-.005);
+     float breakup=noise4(pp*37.+vec2(.083,.37)).g-.46;
+     float facingCloud=smoothstep(.08,.74,sky.x-lee.x+.21*breakup);
+     cloud=mix(cloud*vec3(.65,.76,1.03),vec3(2.26,2.04,1.82),facingCloud);
+     ground*=mix(vec3(.52,.71,.95),vec3(.98,1.15,1.08),smoothstep(.13,.9,hill.r));
+     ground+=vec3(.72,.87,1.12)*pow(glint,187.)*water*(.63+breakup);
+     cloud+=vec3(.29,.42,.51)*breakup;
+     `:''}/*@end*/     vec3 sphere=mix(ground,cloud*sky.y,sky.x*.94);
      float depth=min(1.,pow(1.-limit(-offset*1.26),4.));
      vec3 tint=mix(vec3(.073,.203,.362),vec3(.291,.564,.913),depth);
      sphere=mix(sphere,tint,.118+.72*depth);
@@ -119,7 +141,10 @@ void main(){
      sphere+=vec3(1.,.592,.271)*(.32*dawn+.92*pow(mu,152.))*horizon;
      col=mix(sphere,col,outside);
    }
-   vec3 sunset=vec3(.49,.087,.029)*exp(-abs(offset)*17.);
+/*@desktop*/${globalThis.spaceuVisuals?`
+   col+=vec3(.075,.422,1.18)*exp(-abs(offset)*136.)*smoothstep(50.,165.,alt);
+   col+=vec3(1.8,.572,.168)*pow(mu,16.)*exp(-abs(offset)*315.);
+   `:''}/*@end*/   vec3 sunset=vec3(.49,.087,.029)*exp(-abs(offset)*17.);
    col=mix(col*vec3(.638,.438,.468)+sunset,col,daylight);
    float ds=length(dir-sun);
    col+=vec3(1.,.818,.571)*(.27*exp(-11.*ds)+2.9*exp(-71.*ds)+35.*(1.-smoothstep(.006,.007,ds)))*outside;
@@ -288,7 +313,7 @@ function makeFrost(root){
 
 // Keep the coordinate origin on the flight vehicle at high altitude, so
 // 4 cm hardware remains stable even when the planet is thousands of km away.
-export function makeOrbit(scene,rocket,booster,ship,sun,fill,sunDir,terrain){
+export function makeOrbit(scene,rocket,booster,ship,sun,fill,sunDir,terrain/*@desktop*/,planet/*@end*/){
   const map=texture(),clock={value:0}
   const nearClouds=clouds(map,clock)
   nearClouds.visible=false;scene.add(nearClouds)
@@ -299,7 +324,8 @@ export function makeOrbit(scene,rocket,booster,ship,sun,fill,sunDir,terrain){
 
   const alt={value:75},drift={value:0},daylight={value:0}
   const globe=new T.Mesh(new T.BoxGeometry(2,2,2),new T.ShaderMaterial({
-    uniforms:{turbulence:{value:map},clockT:clock,alt,drift,daylight},
+    uniforms:{turbulence:{value:map},clockT:clock,alt,drift,daylight/*@desktop*/,
+      earthAlbedo:{value:planet},earthFrame:{value:new T.Matrix3()}/*@end*/},
     side:T.BackSide,depthWrite:false,
     vertexShader:`varying vec3 ray;
       void main(){
@@ -331,7 +357,15 @@ export function makeOrbit(scene,rocket,booster,ship,sun,fill,sunDir,terrain){
      sun.target.position.set(0,remote?0:73,0)
      sun.position.copy(sun.target.position).addScaledVector(remote?orbitalSun:sunDir,450)
      sun.color.setHex(stage===2?0xe1ecff:remote?0xfff4d7:0xffd7a4)
-     const dt=s.eventT>=0&&s.eventT!=null?Math.max(0,s.t+post-s.eventT):-1
+/*@desktop*/     if(globalThis.spaceuVisuals){
+       if(remote)globe.material.uniforms.earthFrame.value.fromArray(globalThis.spaceuVisuals.track(stage,drift.value))
+       sun.intensity=remote?6.69:4.92
+       if(!remote)sun.color.setHex(0xfff0d9)
+       fill.intensity=remote?.82:.76
+       scene.environmentIntensity=remote?.42:.96
+       fog.density=remote?0:stage===7?.00012:.0002
+     }
+/*@end*/     const dt=s.eventT>=0&&s.eventT!=null?Math.max(0,s.t+post-s.eventT):-1
      const heat=stage===6?clip((s.heat||0)*1.32+.32*ease((85-alt.value)/17))*(.125+.875*ease((alt.value-11.6)/9.7)):0
      shield(heat)
      shed(stage===2?dt:-1)
@@ -443,7 +477,12 @@ export function makeOrbit(scene,rocket,booster,ship,sun,fill,sunDir,terrain){
       if(detail)pitch+=.213*ease((s.h-4000)/5920)
       pitch=mix(pitch,1.398,ease((2550-s.h)/1870))
     }
-    if(close){yaw-=.13*ease(s.h/1331.)}
+/*@desktop*/    if(globalThis.spaceuVisuals&&close&&!detail&&!overhead){
+      // Hold the horizon through tower clearance, then arc into the ascent.
+      pitch=.117+.571*ease((s.h-45)/1190.)
+      dist*=.962+.038*ease(s.h/800.)
+    }
+/*@end*/    if(close){yaw-=.13*ease(s.h/1331.)}
     yaw+=Math.sin(t*.147)*.039
     dist*=Math.max(!close&&ar<1.09?1.22:1,(close?.43:stage===2?1.01:fall?.968:.916)/ar)
     if(close)dist*=1+.26*ease((1.14-ar)/.49)

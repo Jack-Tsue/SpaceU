@@ -121,7 +121,11 @@ export function waterFragment(airCode){
    float t=uSeconds, d=-field.x;
    float gulf=smoothstep(-15.,2.,d);
    vec2 current=vec2(.9,-.134)*t;
-   vec3 bank=rough(p*vec2(.006,.0033)+vec2(.002*t,0.));
+   vec3 bank=rough(p*vec2(.006,.0033)+vec2(.002*t,0.));/*@desktop*/${globalThis.spaceuVisuals?`
+   // Shear the broad patches of suspended silt across a second, oblique
+   // scale. The lattice must not read as rows in overhead views.
+   vec2 eddy=mat2(.0039,.0021,-.0034,.0048)*p+.78*bank.gb;
+   bank=mix(bank,rough(eddy+vec2(.001*t,0.)),.68);`:''}/*@end*/
    vec3 gust=rough(p*vec2(.028,.017)+current*.011+bank.rg*.9);
    vec3 tiny=rough((p+current)*.71);
    vec2 folded=p+bank.gb*10.+gust.rg*.82;
@@ -149,6 +153,16 @@ export function waterFragment(airCode){
      float mip=max(0.,log2(max(.001,pixelSpan)*256./5.73));
      capillary=textureLod(spectrum,st,mip)-vec4(.502,.502,.502,.38);
      slope+=(capillary.rg*turn)*(.157*waveDetail*windStrength);
+   }
+   // Long ripples break up the reflected cloud base on sheltered water,
+   // even when the short-wave spectrum has been filtered out at altitude.
+   float lagoon=1.-gulf;
+   float fetch=lagoon*smoothstep(.001,.039,inDepth)*(.69+.43*bank.b);
+   slope+=fetch*(.147*(chop.rg*slant)+.036*gust.rb+.026*bank.rg);
+   if(surfaceDetail>.35 && pixelSpan<3.){
+     vec2 uv=(turn*(p+bank.gb*7.)+current*.59)/61.;
+     vec2 crossing=textureLod(spectrum,uv,max(0.,log2(max(.001,pixelSpan)*4.20))).rg-.502;
+     slope+=crossing*turn*(.071*surfaceDetail*fetch*(1.-smoothstep(.7,3.,pixelSpan)));
    }`:''}/*@end*/
    slope*=1.-.76*smoothstep(1700.,6500.,dist);
    vec3 N=normalize(vec3(-slope.x,1.,-slope.y));
@@ -169,12 +183,35 @@ export function waterFragment(airCode){
    vec3 water=mix(shelf,vec3(.006,.053,.098),smoothstep(.9,5.9,depth+bank.g*.63));
    water+=vec3(.009,.021,.016)*(.4+bank.b+.79*gust.r)*bar(d,177.,151.);
    vec3 marsh=mix(vec3(.091,.080,.046),vec3(.013,.043,.044),smoothstep(.002,.46,inDepth+.05*bank.b+.025*gust.r));
-   vec3 body=mix(marsh,water,gulf);
+   /*@desktop*/${globalThis.spaceuVisuals?`
+   // The lidar records the *surface* of the lagoon at just a handful of
+   // quantised levels. Use those only for the shoreline, never for bathymetry.
+   float bankEdge=1.-smoothstep(.001,.045,inDepth+.012*gust.r);
+   float sediment=smoothstep(-.37,.44,bank.r+.58*bank.b+.32*gust.g);
+   // The shallow inland pools carry silt. Their muted olive-grey body
+   // colour takes its blue from reflection rather than a deep-water dye.
+   marsh=mix(vec3(.057,.071,.069),vec3(.094,.103,.083),sediment);
+   marsh=mix(marsh,vec3(.102,.097,.075),bankEdge*.48);
+   // A sandy bottom is visible through the green shelf. Red attenuates
+   // first, then green, with a second brighter band over the outer bar.
+   float column=max(.02,depth+.29*bank.r+.18*gust.g+.097*chop.z);
+   vec3 extinction=exp(-column*vec3(1.02,.54,.42));
+   vec3 shallows=vec3(.169,.208,.182)*(.96+.14*gust.b+.19*bank.b);
+   water=mix(vec3(.031,.070,.092),shallows,extinction);
+   water+=vec3(.013,.028,.026)*(.66*inner+outer)*(.84+.51*gust.y);
+   `:''}/*@end*/vec3 body=mix(marsh,water,gulf);
    float cloud=illumination(p,t);
    body*=mix(.66,1.,cloud)*(.96+.18*bank.x+.115*a.z+.06*b.z+.44*movement.z*(1.-remote)+.19*chop.z+.57*dot(N.xz,sunlight.xz));
    vec3 sea=mix(body,sky,clamp(fresnel*(.77-.44*gulf)+.032*(1.-gulf),.022,.75));
    // Subpixel filtering broadens the sun trail as ripples leave the pixel footprint.
    float lobe=mix(1760.,106.,smoothstep(280.,3200.,dist));/*@desktop*/${globalThis.spaceuVisuals?`
+   // A rough, partially sheltered surface sees more blue skylight than
+   // horizon. Keep the HDR solar disk out of the reflected cloud term.
+   vec3 dome=sky/(1.+.78*max(sky.r,max(sky.g,sky.b)));
+   dome=mix(dome,vec3(dot(dome,vec3(.2126,.7152,.0722))),.08+.24*lagoon);
+   float mirror=.039+.009*lagoon+fresnel*(.57-.12*lagoon);
+   sea=mix(body,dome,mirror);
+   sea*=1.-.26*bankEdge*lagoon;
    // Approximate the unresolved normal variance over a pixel. Redistribute
    // the sun trail into a wider, softer lobe instead of clipping highlights.
    vec3 rx=dFdx(R),rz=dFdy(R);
@@ -187,7 +224,11 @@ export function waterFragment(airCode){
    sea+=vec3(.012,.111,.088)*surfaceDetail*gulf*cloud*
         (shoal+crest*(.12+.83*through))*(1.-smoothstep(950.,3400.,dist));`:''}/*@end*/
    float spec=(.039*pow(solar,16.)+.25*pow(solar,104.)+lobe*.0065*pow(solar,lobe));
-   sea+=vec3(1.,.638,.335)*spec*(.16+.84*cloud)*(.76+a.z+b.g*.44);
+   /*@desktop*/${globalThis.spaceuVisuals?`
+   // Broaden the track towards the horizon without blowing out the lagoon.
+   float glints=.88+.32*gust.b+.56*chop.z;
+   spec=(spec/(1.+.67*spec)+.092*pow(solar,43.))*glints;
+   `:''}/*@end*/sea+=vec3(1.,.638,.335)*spec*(.16+.84*cloud)*(.76+a.z+b.g*.44);
    // The white lip rides the front face. Froth lingers behind the lip,
    // stretches alongshore and drains through moving holes and channels.
    vec3 packetA=packet(p,d,t);
@@ -221,9 +262,20 @@ export function waterFragment(airCode){
    foam=max(foam,whitecap*smoothstep(.035,.22,lace)*.65);
    foam*=gulf*(.81+.14*gust.y+.16*lace+.137*(bubbles-.55));
    vec3 spray=mix(vec3(.361,.433,.475),vec3(.893,.899,.84),cloud)*(.89+.26*lace+.15*bubbles+.46*movement.z);
-   sea=mix(sea,spray,clamp(foam,0.,1.));
+   /*@desktop*/${globalThis.spaceuVisuals?`
+   // Sunlit crests and cool aerated water linger in different proportions.
+   float curl=lip*smoothstep(.12,.64,energy)*gulf;
+   float aerated=clamp(foam+.31*curl+.14*gulf*energy*tail*(.65+bubbles),0.,1.);
+   sea=mix(sea,vec3(.153,.235,.225)*(.57+.55*cloud),aerated*(1.-aerated)*1.8);
+   spray*=mix(vec3(.86,.92,1.),vec3(1.04,1.,.96),clamp(.32*cloud+.77*curl,0.,1.));
+   foam=aerated;
+   `:''}/*@end*/sea=mix(sea,spray,clamp(foam,0.,1.));
    float alpha=mix(smoothstep(-.026,.089,field.y+.014*gust.b)*.88,mix(runup,1.,smoothstep(2.,13.,d)),gulf);
-   if(alpha<.019)discard;
+   /*@desktop*/${globalThis.spaceuVisuals?`
+   // Preserve the surveyed bank but keep the submerged photograph from
+   // showing through the flat centimetre-scale steps in the survey.
+   alpha=mix(smoothstep(-.009,.024,field.y+.009*gust.b),alpha,gulf);
+   `:''}/*@end*/if(alpha<.019)discard;
    gl_FragColor=vec4(haze(sea,view,dist),alpha);
    #include <tonemapping_fragment>
    #include <colorspace_fragment>
