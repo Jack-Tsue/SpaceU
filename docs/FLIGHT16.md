@@ -1,6 +1,6 @@
 # SpaceU 桌面版 · 第 16 飞逐关对照
 
-在 Mac 和 Windows 桌面版里选择关卡，点“演示”，按 `C` 切换视角。默认镜头保留飞行操作所需的空间。横屏在热分离、再入、腹降三关提供随舰体运动的机位。两级分离后的双画面共享同一次物理计算。
+在 Mac 和 Windows 桌面版里选择关卡，点“演示”，按 `C` 切换视角。在演示或回放中按 `H`，可以隐藏仪表、操作提示和玻璃反光。此时 `C` 仍可切换机位。再按 `H`、按 `Esc` 或轻点画面可恢复界面，手动飞行仍保留仪表。默认镜头保留飞行操作所需的空间。横屏在热分离、再入、腹降三关提供随舰体运动的机位。两级分离后的双画面共享同一次物理计算。
 
 任务节点以 [SpaceX 第 16 飞任务记录](https://www.spacex.com/launches/starship-flight-16/) 为准。公开画面来自 SpaceX 直播及 [Space.com](https://www.space.com/news/live/spacex-starship-flight-16-live-updates-december-22-2026-starship-launch-double-landing-attempt) 和 [StarLust](https://starlust.org/live/starship-flight-16-live-updates-from-starbase-texas-as-spacex-makes-2nd-attempt-to-catch-both-stages-mxw99b0k/) 的直播报道。下表链接指向外部参考，游戏没有打包直播截图、视频或音轨。
 

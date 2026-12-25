@@ -211,7 +211,7 @@ if(embedded){
  },650)
 }
 function wake(){
- if(world&&!queued&&!document.hidden){queued=true;requestAnimationFrame(tick)}
+ if(world&&!queued&&!document.hidden){queued=true;/*@desktop*/if(globalThis.spaceuVisuals)globalThis.spaceuVisuals.schedule(tick,m.screen);else /*@end*/requestAnimationFrame(tick)}
 }
 function say(str){live.textContent=str}
 function flash(str){m.flash=str;expire=clock+2.8;dirty=true;say(str)}
@@ -466,7 +466,9 @@ function position(el,b,q){
  el.dataset.screen=m.screen
  if(b.id==='sound')el.setAttribute('aria-pressed',String(!m.muted&&!m.audioUnavailable))
  if(el.dataset.label!==b.label){
-   el.dataset.label=b.label;el.setAttribute('aria-label',b.id==='pause'?t('暂停','Pause'):b.id==='help'?t('操作指南','Controls'):b.label)
+   /*@desktop*/if(globalThis.spaceuVisuals&&b.id==='view'&&(m.screen==='demo'||m.screen==='replay'))
+     el.title=t('C 切换视角 · H 隐藏或显示仪表','C changes view · H toggles instruments')
+   /*@end*/el.dataset.label=b.label;el.setAttribute('aria-label',b.id==='pause'?t('暂停','Pause'):b.id==='help'?t('操作指南','Controls'):b.label)
    // Analog controls use the canvas for their legends and aria-label for
    // accessibility. Never leave off-screen selectable text under a thumb.
    if(el!==pilot&&b.id!=='stick'&&b.id!=='throttle'&&!b.id.startsWith('key'))el.textContent=b.label
@@ -517,7 +519,17 @@ window.addEventListener('keydown',e=>{
    e.preventDefault();send('key',{key});return
  }
  if(!host.human||!host.running||$('credits-pane'))return
- if(m.clean){
+ /*@desktop*/if(globalThis.spaceuVisuals&&(p==='demo'||p==='replay')&&!e.metaKey&&!e.ctrlKey&&!e.altKey&&!e.shiftKey){
+   if(key==='KeyH'||m.clean&&key==='KeyC'){
+     e.preventDefault()
+     if(!e.repeat){
+       if(key==='KeyH')cleanView(!m.clean)
+       else act('view')
+     }
+     return
+   }
+ }
+ /*@end*/if(m.clean){
    if(!e.metaKey&&!e.ctrlKey&&!e.altKey&&!e.shiftKey&&['Enter','Space','Escape','KeyP'].includes(key)){cleanView(false);e.preventDefault()}
    return
  }
@@ -644,7 +656,8 @@ function tick(ms){
      if(animate){
        const flight=flow||p==='result'||p==='pause'
        if(flow||front)world.adapt(d)
-       if(flight)world.frame(m.s,m.s.t+post,false,m.view,post,false)
+       /*@desktop*/if(globalThis.spaceuVisuals)globalThis.spaceuVisuals.cleanFlight=m.clean&&(p==='demo'||p==='replay')
+       /*@end*/if(flight)world.frame(m.s,m.s.t+post,false,m.view,post,false)
        else world.frame(mascot,clock,true,p==='explore'?inspection.cam:0,0,p==='explore',inspection)
        paintedAt=clock
        if(screenshot&&post>.67){capture();screenshot=false}

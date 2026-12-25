@@ -34,7 +34,7 @@ try{
     CFBundleDevelopmentRegion:'en',CFBundleIdentifier:'com.spaceu.flight',CFBundleDisplayName:'SpaceU',
     CFBundleName:'SpaceU',CFBundleExecutable:'SpaceU',CFBundlePackageType:'APPL',CFBundleInfoDictionaryVersion:'6.0',
     CFBundleShortVersionString:version,CFBundleVersion:version,LSMinimumSystemVersion:'14.0',
-    LSApplicationCategoryType:'public.app-category.simulation-games',NSHighResolutionCapable:true,
+    LSApplicationCategoryType:'public.app-category.simulation-games',NSHighResolutionCapable:true,LSSupportsGameMode:true,
     NSSupportsAutomaticGraphicsSwitching:true,NSPrincipalClass:'NSApplication',
     SpaceUHTMLDigest:digest(html),SpaceUScripts:scripts.join(' ')
   }

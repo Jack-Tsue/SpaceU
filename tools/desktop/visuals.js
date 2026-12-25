@@ -37,10 +37,11 @@ export function createVisuals(win){
   const dataset=win.document.documentElement.dataset
   let host=win.__SPACEU_HOST__||{},maxTexture=4096,maxSide=4096,maxAniso=4,software=false
   let settings=tune(host),scale=1,excess=0,spare=0,warmup=.7,fastCadence=0,debt=0
+  let sampleTime=0,samples=0,nativeScale=1
   let sun,redraw,renderer,lastWidth=0,filtered=[]
   function configure(){
     settings=tune(host,software)
-    scale=1;excess=spare=fastCadence=debt=0;warmup=.7
+    scale=1;excess=spare=fastCadence=debt=sampleTime=samples=0;warmup=.7
     dataset.spaceuMode=settings.mode
     dataset.spaceuProfile=settings.profile
     if(!sun)return
@@ -94,7 +95,12 @@ export function createVisuals(win){
       })
       configure()
     },
-    dpr(w,h){return pixelRatio(settings,w,h,win.devicePixelRatio||host.scale,maxSide,scale)},
+    dpr(w,h){
+      const density=win.devicePixelRatio||host.scale||1
+      const full=pixelRatio(settings,w,h,density,maxSide)
+      nativeScale=Math.min(1,density/full)
+      return full*scale
+    },
     // Keep the 3D scene supersampled. On Retina resolve it exactly once,
     // in the final linear-light pass, instead of asking the compositor to
     // shrink another large colour surface after tone mapping.
@@ -121,16 +127,52 @@ export function createVisuals(win){
       excess=dt>budget*1.27?excess+dt:Math.max(0,excess-dt*.65)
       // A repeating 18–20 ms interval can miss 60 Hz without ever tripping
       // the severe-stall detector. Accumulate only persistent timing debt.
-      if(settings.mode==='quality'&&target===60)
-        debt=Math.max(0,debt+Math.min(dt,budget*1.8)-budget*1.036)
-      spare=dt<=budget*1.055?spare+dt:Math.max(0,spare-dt*3)
-      const next=excess>.82?Math.max(.55,scale-.09):debt>.136?Math.max(.55,scale-.055)
-        :spare>4.5&&debt<.005?Math.min(1,scale+.045):scale
+      const quality=settings.mode==='quality'&&target===60
+      if(quality){
+        // Once the oversampling margin is spent, require a larger sustained
+        // shortfall for each further reduction. Retain the fast stall path.
+        const tolerance=scale===1?1.036:1.085+Math.max(0,.95-scale)*.86
+        debt=Math.max(0,debt+Math.min(dt,budget*1.8)-budget*tolerance)
+        // A 13/19 ms pair fits two 60 Hz slots. Judge recovery in blocks
+        // instead of penalising each late callback on a variable-rate panel.
+        sampleTime+=dt
+        if(++samples===30){
+          spare=sampleTime<=samples*budget*1.016?spare+sampleTime:Math.max(0,spare-2*sampleTime)
+          sampleTime=samples=0
+        }
+      }else spare=dt<=budget*1.055?spare+dt:Math.max(0,spare-dt*3)
+      let next=excess>.82?Math.max(.55,scale-.09):debt>.136?Math.max(.55,scale-.055)
+        :spare>4.5&&debt<.005?Math.min(1,scale+(quality?.060:.045)):scale
+      if(quality&&next!==scale&&nativeScale>=.55&&nativeScale<.99&&Math.abs(next-nativeScale)<.012)next=nativeScale
       if(Math.abs(next-scale)<.001)return false
-      scale=next;excess=spare=debt=0;warmup=.45
+      scale=next;excess=spare=debt=sampleTime=samples=0;warmup=.45
       return true
     },
+    schedule(callback,screen){
+      const native=host.platform==='mac'&&settings.mode==='quality'&&settings.target===60&&
+        (screen==='demo'||screen==='play'||screen==='replay')&&win.webkit?.messageHandlers?.displayTick
+      const fallback=()=>win.requestAnimationFrame(stamp=>{
+        api.nativeSample=null
+        callback(stamp)
+      })
+      if(!native)return fallback()
+      let waiting=true
+      const deliver=ok=>{
+        if(!waiting)return
+        waiting=false
+        win.clearTimeout(timer)
+        if(!ok)return fallback()
+        api.nativeSample=win.performance.now()
+        callback(api.nativeSample)
+      }
+      const timer=win.setTimeout(()=>deliver(false),105)
+      try{native.postMessage('flight').then(deliver,()=>deliver(false))}
+      catch{deliver(false)}
+    },
     painted(){
+      // Display-link callbacks run outside requestAnimationFrame. Submit
+      // outstanding GL work now, without waiting for the GPU to finish.
+      if(this.nativeSample!=null)renderer.getContext().flush()
       if(!this.frames)dataset.spaceuDesktop='ready'
       this.frames++
     },

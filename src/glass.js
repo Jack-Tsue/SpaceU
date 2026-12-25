@@ -68,7 +68,7 @@ export function makeGlass(renderer){
  mesh.frustumCulled=false;pass.add(mesh)
  let tw=0,th=0
  return (w,h,touch,watch,tour=false)=>{/*@desktop*/
-   if(!tour&&globalThis.spaceuVisuals?.lens?.composited)return/*@end*/
+   if(!tour&&(globalThis.spaceuVisuals?.cleanFlight||globalThis.spaceuVisuals?.lens?.composited))return/*@end*/
    const g=instrumentLayout(w,h,touch,watch)
    if(tour){
      g.depth=g.slim?185:g.compact?114:89

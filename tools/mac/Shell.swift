@@ -2,6 +2,7 @@ import AppKit
 import CryptoKit
 import ImageIO
 import Metal
+import QuartzCore
 import UniformTypeIdentifiers
 import WebKit
 
@@ -83,6 +84,60 @@ let home = URL(string: "spaceu://game/index.html")!
     }
 }
 
+// Ask the window's current screen for a frame slot. Keep at most one
+// outstanding reply and stop the link when the game stops requesting frames.
+@MainActor final class FlightClock: NSObject, WKScriptMessageHandlerWithReply {
+    private var link: CADisplayLink?
+    private var pending: ((Any?, String?) -> Void)?
+    private var misses = 0
+    private var nextSlot: CFTimeInterval = 0
+
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage,
+                               replyHandler reply: @escaping (Any?, String?) -> Void) {
+        guard message.frameInfo.isMainFrame, message.frameInfo.request.url == home,
+              let view = message.webView, let window = view.window, window.isVisible,
+              window.occlusionState.contains(.visible), window.isKeyWindow,
+              message.body as? String == "flight", pending == nil,
+              !ProcessInfo.processInfo.isLowPowerModeEnabled else {
+            reply(false, nil)
+            return
+        }
+        pending = reply
+        if link == nil {
+            let display = view.displayLink(target: self, selector: #selector(refresh(_:)))
+            let highRefresh = (window.screen?.maximumFramesPerSecond ?? 60) >= 120
+            let rate: Float = highRefresh ? 120 : 60
+            display.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: rate, preferred: rate)
+            display.add(to: .main, forMode: .common)
+            link = display
+        }
+    }
+    @objc private func refresh(_ display: CADisplayLink) {
+        // On ProMotion panels keep a 60 Hz cadence, even when the OS
+        // chooses a different period between display callbacks.
+        let now = display.targetTimestamp
+        guard now + 0.001 >= nextSlot else { return }
+        guard let callback = pending else {
+            misses += 1
+            if misses >= 6 { stop() }
+            return
+        }
+        nextSlot = max(nextSlot, now - 0.008) + 1.0/60.0
+        pending = nil
+        misses = 0
+        callback(true, nil)
+    }
+    func stop() {
+        link?.invalidate()
+        link = nil
+        nextSlot = 0
+        misses = 0
+        let callback = pending
+        pending = nil
+        callback?(false, nil)
+    }
+}
+
 @MainActor final class Shell: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigationDelegate {
     let checking = CommandLine.arguments.contains("--verify-shell") || CommandLine.arguments.contains("--benchmark")
     private let gpu = MTLCreateSystemDefaultDevice()
@@ -94,6 +149,7 @@ let home = URL(string: "spaceu://game/index.html")!
     private var loaded = false
     private var lastProfile = ""
     private var verifier: Verification?
+    private let flightClock = FlightClock()
     private let chinese = Locale.preferredLanguages.first?.hasPrefix("zh") == true
 
     private func profile() -> String {
@@ -194,6 +250,7 @@ let home = URL(string: "spaceu://game/index.html")!
         let store = WKWebsiteDataStore(forIdentifier: UUID(uuidString: "bdcad246-863d-438b-a8d7-1512813998ff")!)
         config.websiteDataStore = checking ? .nonPersistent() : store
         let scripts = config.userContentController
+        scripts.addScriptMessageHandler(flightClock, contentWorld: .page, name: "displayTick")
         scripts.addScriptMessageHandler(ImageSaver(checking: checking), contentWorld: .page, name: "saveImage")
         let initScript = "window.__SPACEU_HOST__=Object.freeze(\(profile()));"
         scripts.addUserScript(WKUserScript(source: initScript, injectionTime: .atDocumentStart, forMainFrameOnly: true))
@@ -235,7 +292,9 @@ let home = URL(string: "spaceu://game/index.html")!
 
     func windowDidChangeScreen(_ note: Notification) { refresh() }
     func windowDidChangeBackingProperties(_ note: Notification) { refresh() }
+    func windowWillClose(_ note: Notification) { flightClock.stop() }
     func windowDidResignKey(_ note: Notification) {
+        flightClock.stop()
         if loaded { view.evaluateJavaScript("window.dispatchEvent(new Event('blur'))") }
     }
     func windowDidBecomeKey(_ note: Notification) {

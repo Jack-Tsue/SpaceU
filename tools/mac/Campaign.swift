@@ -11,6 +11,7 @@ enum Campaign {
       const schedule = window.requestAnimationFrame.bind(window)
       window.requestAnimationFrame = callback => schedule(stamp=>{
         window.spaceuFrameTime = stamp
+        window.spaceuDispatchTime = performance.now()
         return callback(stamp)
       })
     })()
@@ -29,7 +30,7 @@ enum Campaign {
         const host=window.__SPACEU_HOST__
         probe.retries=restarts
         current={stage:n,label,view,restarts,completed:false,epoch:probe.visibilityEpoch,mode:host.mode,profile:visuals.profile,
-          lowPower:host.lowPower,thermal:host.thermal,start:performance.now(),sizes:[],canvasSizes:[],times:[],draws:[]}
+          lowPower:host.lowPower,thermal:host.thermal,start:performance.now(),displayTicks:0,sizes:[],canvasSizes:[],times:[],starts:[],dispatchDelays:[],draws:[]}
       }
       visuals.painted=function(stage,angle,outcome){
         original.call(this)
@@ -46,7 +47,10 @@ enum Campaign {
         }
         record(sizes,visuals.sceneWidth||canvas.width,visuals.sceneHeight||canvas.height)
         record(canvasSizes,canvas.width,canvas.height)
-        times.push(window.spaceuFrameTime)
+        if(visuals.nativeSample!=null)current.displayTicks++
+        else current.dispatchDelays.push(window.spaceuDispatchTime-window.spaceuFrameTime)
+        times.push(visuals.nativeSample??window.spaceuFrameTime)
+        current.starts.push(visuals.nativeSample??window.spaceuDispatchTime)
         draws.push(performance.now())
       }
       function finish(){
@@ -58,20 +62,31 @@ enum Campaign {
         if(a.epoch!==probe.visibilityEpoch||document.hidden)throw Error('window hidden during stage '+a.stage)
         if(gl.isContextLost()||gl.getError()!==gl.NO_ERROR)throw Error('WebGL stage '+a.stage)
         if(a.lowPower!==h.lowPower||a.mode!==h.mode||a.profile!==visuals.profile)throw Error('power or quality changed during stage '+a.stage)
-        const intervals=t.slice(1).map((v,i)=>v-t[i])
+        // Use the exported precision for both percentiles and thresholds.
+        // Subtracting two clock samples can put a 25 ms gap just over 25.
+        const round=x=>Math.round(x*100)/100
+        const intervals=t.slice(1).map((v,i)=>round(v-t[i]))
         const sorted=intervals.slice().sort((a,b)=>a-b)
         const percentile=p=>sorted[Math.ceil(p*n)-1]
-        const round=x=>Math.round(x*100)/100
         const elapsed=t[n]-t[0], drawElapsed=d[n]-d[0]
         let slowest=Infinity
         for(let i=0;i<=n-60;i++)slowest=Math.min(slowest,60000/(t[i+60]-t[i]))
-        const {times,draws,start,...info}=a
-        const result={...info,thermalEnd:h.thermal,frames:n+1,elapsed:round(elapsed),firstFrame:round(d[0]-start),
+        // Keep callback dispatch and command submission separate. Neither
+        // measures GPU completion or display scan-out.
+        const {times,starts,dispatchDelays,draws,start,...info}=a
+        const summary=series=>{
+          series.sort((a,b)=>a-b)
+          return {p50:round(series[Math.ceil(series.length*.50)-1]),p95:round(series[Math.ceil(series.length*.95)-1]),
+            p99:round(series[Math.ceil(series.length*.99)-1]),longest:round(series[series.length-1])}
+        }
+        const dispatch=dispatchDelays.length?summary(dispatchDelays):null
+        const submit=summary(draws.map((v,i)=>v-starts[i]))
+        const result={...info,dispatch,submit,thermalEnd:h.thermal,frames:n+1,elapsed:round(elapsed),firstFrame:round(d[0]-start),
           initialDelays:d.slice(0,5).map((v,i)=>round(v-t[i])),
           fps:round(1000*n/elapsed),drawFPS:round(1000*n/drawElapsed),slowest60:round(slowest),
           p95:round(percentile(.95)),p99:round(percentile(.99)),longest:round(sorted[n-1]),
           over25:sorted.filter(v=>v>25).length,over50:sorted.filter(v=>v>50).length,
-          intervals:intervals.map(round),drawIntervals:d.slice(1).map((v,i)=>round(v-d[i]))}
+          intervals,drawIntervals:d.slice(1).map((v,i)=>round(v-d[i]))}
         rows.push(result)
       }
       const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))

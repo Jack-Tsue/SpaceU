@@ -354,7 +354,7 @@ export async function setup(canvas){
    if(visuals)visuals.lens=null/*@end*/
    if(flight){
      const g=instrumentLayout(w,h,touch,watch)/*@desktop*/
-     if(visuals)visuals.lens={w,h,g}/*@end*/
+     if(visuals&&!visuals.cleanFlight)visuals.lens={w,h,g}/*@end*/
      const loss=Math.min(.39,(g.controls+g.depth*.84+g.bottom)*g.q/h)
      const usable=1-loss-g.top*g.q/h
      cy=g.top*g.q/h+usable*(.507+cy-(small?.425:lightDevice?.417:.46))

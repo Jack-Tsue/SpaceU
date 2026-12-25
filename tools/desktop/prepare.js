@@ -6,8 +6,8 @@ import {primeEffects} from '../../src/foley.js'
 // Use private, bounded simulation states. They have no links to saved progress,
 // the live flight clock, sound, input, or the presented-frame counter.
 const shots=[
-  [1,.08], [1,4], [2,6], [2,14.07], [3,3], [4,6], [5,1], [5,19],
-  [6,1,1], [7,9], [8,16], [8,16.025]
+  [1,.08], [1,4], [2,6], [2,7,1], [2,14.07], [3,3], [4,.5,1], [4,6], [5,1], [5,19],
+  [6,1,1], [7,.5,1], [7,9], [8,.5,1], [8,16], [8,16.025]
 ]
 
 export function sample(stage,seconds){

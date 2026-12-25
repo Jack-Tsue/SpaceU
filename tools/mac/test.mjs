@@ -28,6 +28,7 @@ try{
   run('codesign','--verify','--strict','--deep',bundle)
   assert.equal(run('lipo','-archs',bin).trim(),'arm64')
   assert.equal(run('plutil','-extract','CFBundleShortVersionString','raw','-o','-',join(contents,'Info.plist')).trim(),version)
+  assert.equal(run('plutil','-extract','LSSupportsGameMode','raw','-o','-',join(contents,'Info.plist')).trim(),'true')
   assert.deepEqual(readdirSync(assets).sort(),['AppIcon.icns','index.html'])
   assert.equal(checksum(join(assets,'index.html')),hash)
   assert.equal(checksum(join(assets,'AppIcon.icns')),checksum('tools/mac/AppIcon.icns'))

@@ -28,6 +28,27 @@ function writePacked(name,computed){
  fs.writeFileSync(canonical,computed)
  out(name,computed)
 }
+// Mirror only the disposable artifact. Replacing the entire directory can
+// make a sync client restore "file 2.ext" copies while the tests are running.
+// Keep unchanged files intact. Never prune play/ or its private CLI binding.
+function mirrorArtifact(from,to){
+ const root=fs.lstatSync(to,{throwIfNoEntry:false})
+ if(root&&!root.isDirectory())throw Error('Expected a build directory')
+ fs.mkdirSync(to,{recursive:true})
+ const names=new Set(fs.readdirSync(from))
+ for(const name of fs.readdirSync(to)){
+   if(!names.has(name))fs.rmSync(path.join(to,name),{recursive:true,force:true})
+ }
+ for(const name of names){
+   const src=path.join(from,name),dest=path.join(to,name)
+   const input=fs.lstatSync(src)
+   if(input.isDirectory()){mirrorArtifact(src,dest);continue}
+   const file=fs.lstatSync(dest,{throwIfNoEntry:false})
+   if(!input.isFile()||(file&&!file.isFile()))throw Error('Expected a regular build file')
+   if(file&&file.size===input.size&&fs.readFileSync(src).equals(fs.readFileSync(dest)))continue
+   fs.copyFileSync(src,dest)
+ }
+}
 const json=(f,v)=>out(f,JSON.stringify(v))
 try {
  for(const dir of ['','packs','locales'])fs.mkdirSync(path.join(target,dir),{recursive:true})
@@ -84,8 +105,7 @@ try {
  // Produce a clean, upload-safe artifact. Preserve the local CLI binding in play/.
  const dest='play'
  fs.mkdirSync(dest,{recursive:true})
- fs.rmSync('build/taptap',{recursive:true,force:true})
- fs.cpSync(target,'build/taptap',{recursive:true})
+ mirrorArtifact(target,'build/taptap')
  for(const name of fs.readdirSync(target))fs.cpSync(target+'/'+name,dest+'/'+name,{recursive:true})
  for(const name of ['terrain0.bin','terrain1.bin'])fs.rmSync(dest+'/'+name,{force:true})
  console.log('Built SpaceU in '+dest)

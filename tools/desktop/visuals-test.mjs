@@ -65,6 +65,104 @@ test('quality mode tolerates isolated long frames and responds to repeated small
  for(let i=0;i<860;i++)api.adapt(1/60)
  assert.equal(api.scale,1)
 })
+test('Retina quality recovers after a busy pass even with variable refresh jitter',()=>{
+ const {api,update}=rig()
+ update({mode:'quality'})
+ const w=1728,h=1084
+ const resize=()=>api.output(w,h,api.dpr(w,h),true)
+ assert.equal(resize(),2)
+ const frames=(count,...times)=>{
+   const changes=[]
+   for(let i=0;i<count;i++)if(api.adapt(times[i%times.length]*.001)){
+     resize()
+     changes.push([api.sceneWidth,api.sceneHeight])
+   }
+   return changes
+ }
+ assert.deepEqual(frames(360,13,19),[])
+ assert.deepEqual(frames(360,17,19),[[3456,2168]])
+ // A brief lull cannot trigger a rebound or another costly allocation.
+ assert.deepEqual(frames(180,13,19),[])
+ assert.deepEqual(frames(360,13,19),[[3672,2303]])
+ assert.equal(api.scale,1)
+ assert.equal(api.hud(w,h),2)
+})
+test('quality keeps reducing workload during genuine stalls and clears history on profile changes',()=>{
+ const {api,update}=rig()
+ update({mode:'quality'})
+ const w=1728,h=1084
+ api.dpr(w,h)
+ for(let i=0;i<240;i++)api.adapt(.027)
+ assert.ok(api.scale<.8&&api.scale>=.55)
+ for(let i=0;i<260;i++)api.adapt(.016)
+ update({mode:'quality',lowPower:true})
+ for(let i=0;i<360;i++)api.adapt(1/30)
+ assert.equal(api.scale,1)
+ update({mode:'quality'})
+ for(let i=0;i<600;i++)api.adapt((i%2?14:19)*.001)
+ assert.equal(api.scale,1)
+})
+test('Mac flight clock uses elapsed time, drops stale replies and falls back once',async()=>{
+ let posted=0,respond,expire,scheduled=[],ticks=[],now=0
+ const tick=stamp=>ticks.push(stamp)
+ const host={platform:'mac',mode:'quality',refreshHz:120,gpuTier:'high',scale:2}
+ const win={document:{documentElement:{dataset:{}}},performance:{now:()=>now},__SPACEU_HOST__:host,
+   requestAnimationFrame:f=>scheduled.push(f),addEventListener(){},
+   webkit:{messageHandlers:{displayTick:{postMessage(body){
+     assert.equal(body,'flight')
+     posted++
+     return new Promise(resolve=>{respond=resolve})
+   }}}},
+   setTimeout(f){expire=f;return 1},clearTimeout(){expire=null}}
+ const v=createVisuals(win)
+ let flushes=0
+ const gl={MAX_RENDERBUFFER_SIZE:1,getParameter:x=>x===1?8192:[8192,8192],getExtension:()=>null,flush:()=>flushes++}
+ v.bind({getContext:()=>gl,capabilities:{maxTextureSize:8192,getMaxAnisotropy:()=>16}})
+ v.schedule(tick,'play')
+ assert.equal(posted,1)
+ now=75
+ respond(true);await Promise.resolve()
+ assert.equal(expire,null)
+ assert.equal(v.nativeSample,75)
+ v.painted()
+ assert.equal(flushes,1)
+ assert.deepEqual(ticks,[75])
+ v.schedule(tick,'demo')
+ expire();respond(true);await Promise.resolve()
+ assert.equal(scheduled.length,1)
+ scheduled.shift()(194)
+ assert.equal(v.nativeSample,null)
+ v.painted()
+ assert.equal(flushes,1)
+ assert.deepEqual(ticks,[75,194])
+ v.schedule(tick,'replay')
+ respond(false);await Promise.resolve()
+ scheduled.shift()(226)
+ assert.deepEqual(ticks,[75,194,226])
+ v.schedule(tick,'map')
+ scheduled.shift()(242)
+ assert.equal(posted,3)
+ for(const opts of [{platform:'windows'},{mode:'performance'},{mode:'auto'},
+     {refreshHz:48},{thermal:'serious'},{lowPower:true}]){
+   const other=createVisuals({...win,__SPACEU_HOST__:{...host,...opts}})
+   other.schedule(tick,'play')
+   assert.equal(scheduled.length,1)
+   scheduled.shift()(258)
+ }
+ assert.equal(posted,3)
+})
+test('a missing or failed frame bridge always resumes normal animation callbacks',async()=>{
+ let scheduled=0,delivered=0
+ const host={platform:'mac',mode:'quality',refreshHz:120,scale:2}
+ for(const tick of [undefined,{postMessage(){throw Error('unavailable')}},{postMessage:()=>Promise.reject(Error('closed'))}]){
+   const win={document:{documentElement:{dataset:{}}},__SPACEU_HOST__:host,addEventListener(){},
+     requestAnimationFrame:f=>{scheduled++;f(32)},setTimeout,clearTimeout,webkit:{messageHandlers:{displayTick:tick}}}
+   createVisuals(win).schedule(ms=>{assert.equal(ms,32);delivered++},'play')
+   await Promise.resolve()
+ }
+ assert.equal(scheduled,3)
+ assert.equal(delivered,3)
+})
 test('host changes adjust real textures and shadow buffers, including thermal protection',()=>{
  const {api,dataset,update,light,map,count}=rig()
  assert.equal(api.profile,'high')
@@ -291,6 +389,7 @@ test('loading prepares all stages including the interstage flash and restores it
      shot.push({...s,view})
    },notice)
    assert.equal(new Set(shot.map(s=>s.stage)).size,8)
+   for(const k of [2,4,7,8])assert.ok(shot.some(s=>s.stage===k&&s.view===1))
    assert.equal(notice.textContent,'load')
    assert.ok(shot.some(s=>s.stage===2&&s.eventT>=0&&s.t-s.eventT<.83))
    assert.ok(shot.some(s=>s.stage===5&&s.eventT>=0))
