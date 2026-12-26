@@ -26,7 +26,7 @@ export function sourceHash(){
    const key=dir+'/'+name.replaceAll('\\','/')
    if(key.split('/').some(s=>s.startsWith('.'))||!fs.statSync(key).isFile())continue
    if(key==='tools/deploy/target.json')continue
-   if(dir==='geo'&&!key.endsWith('.jpg'))continue
+   if(dir==='geo'&&!/\.(jpg|deflate)$/.test(key))continue
    if(dir==='release'&&(/\/(taptap-play\.mjs|receipt\.json|receipts\/.*)$/.test(key)||key.endsWith('.png')))continue
    if(/\.(md|log|tmp)$/.test(key))continue
    inputs.push(key)

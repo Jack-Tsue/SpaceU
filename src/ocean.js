@@ -273,14 +273,55 @@ export function waterFragment(airCode){
    float aerated=clamp(foam+.31*curl+.14*gulf*energy*tail*(.65+bubbles),0.,1.);
    sea=mix(sea,vec3(.153,.235,.225)*(.57+.55*cloud),aerated*(1.-aerated)*1.8);
    spray*=mix(vec3(.86,.92,1.),vec3(1.04,1.,.96),clamp(.32*cloud+.77*curl,0.,1.));
-   foam=aerated*(1.-.85*smoothstep(1100.,3400.,dist));
-   sea=mix(sea,vec3(.03,.081,.142),.52*gulf*smoothstep(2300.,10900.,dist));
+   // Break wave trains over interrupted, drifting bars rather than
+   // repeating a row of bright commas along the coast. Suppress breakers
+   // in the ship channel between the two jetties.
+   vec2 coastal=eastSouth(p);
+   float channel=passFlow(coastal);
+   float approach=smoothstep(540.,2100.,dist);
+   float train=.50+.50*bank.g+.58*gust.z+.26*a.b;
+   float wrack=bar(d,12.+gust.g*5.+2.*a.b,10.)*(.27+.23*train+.067*b.r);
+   float curlBand=bar(d,49.+bank.g*30.+gust.b*11.+3.*sin(.013*p.y+.41*t),16.);
+   float laceBand=smoothstep(.17,.69,.40*train+.46*bank.r+.33*gust.g+.37*lace+.23);
+   float broken=wrack+(.23+.36*laceBand)*curlBand*laceBand+.32*aerated*train;
+   foam=mix(aerated,broken,approach)*(1.-.42*smoothstep(2100.,7100.,dist))*gulf*(1.-channel);
+   // The Sentinel plume marks the regional sediment supply. Filter it
+   // over the mixing distance so the captured tidal front cannot stay
+   // frozen in the surf as the live wind and tide cross the jetties.
+   float mixing=smoothstep(24.,510.,d);
+   vec2 scudUV=p+(67.+84.*mixing)*bank.gb+31.*gust.gr+19.*chop.gr;
+   vec2 pigment=coastalHue(scudUV,3.76+1.02*mixing);
+   // Near the beach, land in the optical footprint can be brighter
+   // than water. Use suspended sand from the surf zone in that strip.
+   float stirred=.39+.24*bank.g+.15*gust.b+.10*chop.z;
+   float silt=mix(stirred,pigment.x*pigment.y,smoothstep(38.,436.,d));
+   vec3 deep=mix(vec3(.012,.055,.096),vec3(.045,.166,.159),silt);
+   deep*=.52+.49*cloud+.20*bank.x+.13*gust.b+.15*chop.z;
+   sea+=gulf*(.68*approach*(deep-vec3(.028,.066,.091)));
+   sea=max(vec3(.001),sea);
+   if(channel>.002){
+     vec3 flow=tidalSurface(p,view,t,sunTrack(view),.82,cloud);
+     sea=mix(sea,flow,channel);
+   }
    `:''}/*@end*/sea=mix(sea,spray,clamp(foam,0.,1.));
    float alpha=mix(smoothstep(-.026,.089,field.y+.014*gust.b)*.88,mix(runup,1.,smoothstep(2.,13.,d)),gulf);
    /*@desktop*/${globalThis.spaceuVisuals?`
    // Preserve the surveyed bank but keep the submerged photograph from
    // showing through the flat centimetre-scale steps in the survey.
    alpha=mix(smoothstep(-.009,.024,field.y+.009*gust.b),alpha,gulf);
+   // Keep the moving near mesh then hand the smaller inlets to the
+   // pixel-accurate 4 m survey before the knots grow wider than the banks.
+   vec2 shoreUV=banksUV(eastSouth(p));
+   vec2 sampleBank=texture2D(estuary,shoreUV).rg;
+   // Only fade inland. Keep the Gulf opaque through the pass, where
+   // the submerged shelf has been culled.
+   float estuarine=smoothstep(36.,125.,field.x);
+   float sheltered=estuarine*smoothstep(480.,1480.,length(p));
+   if(sheltered>.001){
+     float opticalDepth=clamp(1.-sampleBank.g*(255./120.),0.,1.);
+     sea=mix(sea,tidalSurface(p,view,t,sunTrack(view),opticalDepth,cloud),sheltered);
+   }
+   alpha*=1.-estuarine*smoothstep(1550.,2050.,length(p));
    `:''}/*@end*/if(alpha<.019)discard;
    gl_FragColor=vec4(haze(sea,view,dist),alpha);
    #include <tonemapping_fragment>

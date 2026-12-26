@@ -96,7 +96,7 @@ export async function setup(canvas){
  let shadowPose=-1,finAngle=0
  const vegetation=[]
  district.traverse(node=>{
-   if(node.name==='Dune scrub / marsh canopy'||node.name==='Low windswept salt grass')vegetation.push(node)
+   if(node.name==='Dune scrub / marsh canopy'||node.name==='Low windswept salt grass'/*@desktop*/||node.name==='Salt scrub / first returns'/*@end*/)vegetation.push(node)
  })
 /*@desktop*/ const steel=visuals?.enhanceSteel(T,rocket,ship,booster)
 /*@end*/ scene.add(rocket)

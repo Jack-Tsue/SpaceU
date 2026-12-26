@@ -36,12 +36,12 @@ function grainMap(){
  tex.magFilter=T.LinearFilter;tex.minFilter=T.LinearMipmapLinearFilter
  return tex
 }
-function grid(axis,water,zAxis,depths,region/*@desktop*/,sun/*@end*/){
+function grid(axis,water,zAxis,depths,region/*@desktop*/,sun,survey/*@end*/){
  const side=axis.length,rows=zAxis.length,count=side*rows,p=new Float32Array(3*count),data=new Float32Array(3*count),indices=new Uint32Array(6*(side-1)*(rows-1))
  let k=0,f=0
  for(const z of zAxis)for(const x of axis){
    const level=tide+curvature(x,z)
-   const [surveyY,beach,cover,clearing]=water?[0,region[k*3],0,region[k*3+2]]:relief(x,z)
+   const [surveyY,beach,cover,clearing]=water?[0,region[k*3],0,region[k*3+2]]:/*@desktop*/survey?survey.extend(x,z,level,relief(x,z)):/*@end*/relief(x,z)
    if(!water){
      // The edge of the lidar tile can be a discontinuity of over a metre
      // at sea level. Blend a narrow, smooth foreshore across that step.
@@ -55,7 +55,16 @@ function grid(axis,water,zAxis,depths,region/*@desktop*/,sun/*@end*/){
    data[k*3]=beach;data[k*3+1]=water?depths[k]:cover;data[k*3+2]=clearing
    if(k%side&&k>=side){
      const j=k-side-1
-     if(!water||max(data[3*j+1],data[3*k+1],data[3*(k-1)+1],data[3*(j+1)+1])>(beach<26?-.35:-.08)){
+     /*@desktop*/let hidden=false
+     if(survey){
+       // Skip the buried shelf and the transparent mesh over fully
+       // surveyed inland water. Keep entire transition cells at both edges.
+       const a=data[3*j],b=data[3*(k-1)],c=data[3*(j+1)]
+       hidden=water?min(a,b,c,beach)>128&&(x< -2060||axis[k%side-1]>2060||z< -2060||p[3*j+2]>2060)
+                   :max(a,b,c,beach)< -42
+     }
+     if(!hidden)
+     /*@end*/if(!water||max(data[3*j+1],data[3*k+1],data[3*(k-1)+1],data[3*(j+1)+1])>(beach<26?-.35:-.08)){
        indices[f++]=j;indices[f++]=k-1;indices[f++]=j+1;indices[f++]=k-1;indices[f++]=k;indices[f++]=j+1
      }
    }
@@ -116,14 +125,18 @@ const airCode=`
  }`:''}/*@end*/
  varying vec3 field,pointW;
  vec3 rough(vec2 p){return texture2D(grain,p/256.).rgb-.5;}
- // Large soft pools of shadow from the broken coastal cloud deck.
+ /*@desktop*/${globalThis.spaceuVisuals?.coastSurvey?.surveyShader??''}/*@end*/// Large soft pools of shadow from the broken coastal cloud deck.
  float illumination(vec2 p,float t){
    vec2 pos=mat2(.813733,.581239,-.581239,.813733)*p*.001-vec2(.012,-.0035)*t;
    vec2 uv=pos/9.+.5;
    float edge=smoothstep(3.36,4.48,max(abs(pos.x),abs(pos.y)));
    float broad=texture2D(cloudLight,uv).r;
    float high=rough(pos*2.5).r;
-   return mix(.515+.485*broad,.86,edge)+.065*high;
+   /*@desktop*/${globalThis.spaceuVisuals?`
+   // The desktop shadow cache is 28 km across, covering the pass and bridge.
+   float farEdge=smoothstep(12.8,14.,max(abs(pos.x),abs(pos.y)));
+   float cloud=mix(texture2D(cloudLight,pos/28.+.5).r,.9,farEdge);
+   return clamp(.15+.85*cloud+.064*high,.14,1.);`:''}/*@end*/return mix(.515+.485*broad,.86,edge)+.065*high;
  }
  vec3 haze(vec3 color,vec3 dir,float distanceToCamera){
    float solar=pow(max(0.,dot(dir,sunlight)),5.);
@@ -133,27 +146,9 @@ const airCode=`
    // the far shore where the line of sight traverses the marine haze.
    float path=smoothstep(750.,10000.,distanceToCamera);
    float above=smoothstep(810.,6900.,localEye.y);
-   depth=distanceToCamera*(.000095+.000057*path+.000058*solar)*(1.-.786*above);
-   // USGS pad frame to Sentinel-2 tile 14RPP, UTM zone 14N. Use the same
-   // projection on land and sea where the 1 m survey ends. The pass,
-   // barrier islands and Rio Grande continue beyond the original DEM.
-   vec2 site=localEye.xz+dir.xz*distanceToCamera;
-   vec2 utm=mat2(.9969595,-.0779209,.0779209,.9969595)*site;
-   vec2 geo=(utm+vec2(20341.,20397.))/40960.;
-   geo.y=1.-geo.y;
-   float border=max(abs(geo.x-.5),abs(geo.y-.5));
-   float outside=max(abs(utm.x)/3700.,abs(utm.y)/2910.);
-   float plate=smoothstep(.58,1.12,outside)*(1.-smoothstep(.44,.50,border));
-   vec2 east=dFdx(geo),south=dFdy(geo);
-   if(plate>.001){
-     vec3 tile=textureGrad(laguna,geo,east,south).rgb;
-     float wet=smoothstep(.009,.034,tile.g-tile.r)*smoothstep(-.04,.005,tile.b-tile.r);
-     vec3 land=mix(tile,vec3(dot(tile,vec3(.2126,.7152,.0722))),.28)*.83;
-     vec3 saltwater=vec3(.015,.047,.078)+tile*vec3(.31,.56,.84);
-     float reflection=pow(max(0.,dot(reflect(dir,vec3(0.,1.,0.)),sunlight)),47.);
-     saltwater+=vec3(.72,.72,.68)*reflection+vec3(1.,.98,.91)*sunTrack(dir)*clamp(.59+2.46*tile.g,.51,1.2);
-     color=mix(color,mix(land,saltwater,wet),.986*plate);
-   }
+   depth=distanceToCamera*(.000087+.000042*path+.000049*solar)*(1.-.824*above);
+   // All surface projection now happens before BRDF lighting. The same
+   // air column applies to roofs, foliage, wetland, water and shoreline.
    tint=mix(vec3(.264,.319,.372),horizon,
             max((.055+.46*solar)*(.44+.56*path),smoothstep(5600.,14500.,distanceToCamera)));`:''}/*@end*/
    vec3 t=exp(-vec3(.78,1.,1.25)*depth);
@@ -182,6 +177,7 @@ const terrainFS=airCode+`
  uniform sampler2D aerial,pad,sat,iss;/*@desktop*/${globalThis.spaceuVisuals?`
  uniform mat4 modelMatrix;
  uniform samplerCube skyCapture;
+ ${globalThis.spaceuVisuals.coastSurvey?.groundDeclarations??''}
  uniform bool hasSky;`:''}/*@end*/
  uniform float uSeconds;
  varying vec2 reach;
@@ -206,7 +202,7 @@ const terrainFS=airCode+`
    vec2 p=pointW.xz;
    vec3 dir=pointW-localEye;
    float dist=length(dir);dir/=dist;
-   vec2 nearUV=(vec2(174.6,439.6)+p/2.705)/vec2(750.,1000.);
+   /*@desktop*/${globalThis.spaceuVisuals?.coastSurvey?.waterFirst??''}/*@end*/vec2 nearUV=(vec2(174.6,439.6)+p/2.705)/vec2(750.,1000.);
    vec2 apronUV=(vec2(110.,268.)+p/.783)/vec2(1000.,562.);
    vec2 farUV=(vec2(754.,277.)+mat2(.995,-.103,.103,.995)*p/4.64)/vec2(976.,1000.);
    vec2 orbitUV=(vec2(587.,636.)+mat2(.815,.579,-.579,.815)*p/12.8)/vec2(758.,1000.);
@@ -248,7 +244,9 @@ const terrainFS=airCode+`
    middle=mix(vec3(dot(middle,luma)),middle,.26)*vec3(.84,1.04,.80);
    vec3 peripheral=mix(vec3(.102,.101,.062),min(farLand,vec3(.26)),gate(orbitUV,.13)*.88);
    vec3 soil=mix(peripheral,middle,gate(farUV,.095));
-   soil=mix(soil,base,gate(nearUV,.095));
+   soil=mix(soil,base,gate(nearUV,.095));/*@desktop*/${globalThis.spaceuVisuals?`
+   // The regional coverage is supplied by the terrain material.
+   soil=mix(vec3(.108,.105,.082),base,gate(nearUV,.095));`:''}/*@end*/
    // Strip the frozen swash and tide line out of the photo, and restore
    // the narrow band of sand according to the actual mesh elevation.
    float sandPattern=.58+.15*basin.b+.097*drift.b+.046*wind+.079*fleck;
@@ -309,7 +307,8 @@ const terrainFS=airCode+`
    // Darken the tidal boundary, leaving a narrow glistening silt band.
    float verge=(1.-coast)*(1.-engineering)*(1.-smoothstep(.01,.29,wetHeight));
    soil*=mix(vec3(1.),vec3(.45,.63,.64),verge);
-   glaze=max(glaze,.68*verge);`:''}/*@end*/
+   glaze=max(glaze,.68*verge);
+   ${globalThis.spaceuVisuals.coastSurvey?.groundMaterial??''}`:''}/*@end*/
    vec3 N=surfaceNormal(pointW,normalize(normalW),bump);
    vec3 direct=vec3(1.91,1.486,1.073)*max(dot(N,sunlight),0.);
    float sky=(.71+.29*N.y)*reach.x;/*@desktop*/${globalThis.spaceuVisuals?`
@@ -334,7 +333,7 @@ const terrainFS=airCode+`
    // Winter salt grass, interspersed with low darker stands of scrub.
    float muted=smoothstep(125.,870.,dist)*(1.-engineering);
    vec3 winter=vec3(dot(lit,vec3(.243,.67,.087)))*vec3(1.073,.989,.91);
-   lit=mix(lit,winter,.67*muted);
+   lit=mix(lit,winter,.23*muted);
    `:''}/*@end*/float film=glaze*.88+damp*.10;
    vec3 reflection=reflect(dir,N);
    float schlick=.024+.80*pow(1.-clamp(dot(-dir,N),0.,1.),5.);
@@ -350,7 +349,7 @@ const terrainFS=airCode+`
    }`:''}/*@end*/
    lit=mix(lit,zenith,film*schlick*.71);
    lit+=film*shade*vec3(1.0,.72,.34)*(.21*pow(gleam,36.)+1.03*pow(gleam,245.));
-   gl_FragColor=vec4(haze(lit,dir,dist),1.);
+   /*@desktop*/${globalThis.spaceuVisuals?.coastSurvey?.waterOnTerrain??''}/*@end*/gl_FragColor=vec4(haze(lit,dir,dist),1.);
    #include <tonemapping_fragment>
    #include <colorspace_fragment>
  }
@@ -446,25 +445,26 @@ export function loadCoast(small){
    photo.anisotropy=/*@desktop*/globalThis.spaceuVisuals
      ?globalThis.spaceuVisuals?.anisotropy??12:/*@end*/small?4:12;photo.needsUpdate=true
    return photo
- }),unpack(small)])
+ }),unpack(small)/*@desktop*/,globalThis.spaceuVisuals?.coastSurvey?.load(T)/*@end*/])
 }
 export async function makeCoast(scene,sunDir,horizon,small=false,pending=loadCoast(small)){
  const parent=new T.Group();parent.name='Barrier coast / tidal flats';scene.add(parent)
- const [aerial,pad,sat,iss]=await pending
+ const [aerial,pad,sat,iss/*@desktop*/,,survey/*@end*/]=await pending
  const upgrade=()=>upgradeMaps?.([aerial,pad,sat,iss])
  const uniforms={aerial:{value:aerial},pad:{value:pad},sat:{value:sat},iss:{value:iss},localEye:{value:new T.Vector3(-6,86,5)},sunlight:{value:sunDir},horizon:{value:horizon},grain:{value:grainMap()},uSeconds:{value:0},spectrum:{value:makeSpectrum()},cloudLight:{value:null},skyCapture:{value:null},hasSky:{value:false}}
 /*@desktop*/ if(globalThis.spaceuVisuals){
    uniforms.laguna={value:await globalThis.spaceuVisuals.laguna(T)}
+   if(survey)survey.bind(uniforms)
    uniforms.surfaceDetail={get value(){
      const v=globalThis.spaceuVisuals
      if(v?.profile==='low')return 0
      return (v?.profile==='high'?1:.64)*smooth(.55,.94,v?.scale??1)
    }}
  }
-/*@end*/ const {axis,beachGrid}=axes(small)
+/*@end*/ const {axis,beachGrid}=/*@desktop*/survey?survey.refine(axes(small)):/*@end*/axes(small)
  // Sample the ground only once. Preserve the pre-rounding depth for breakers.
  const depths=new Float32Array(beachGrid.length*axis.length)
- const land=grid(beachGrid,false,axis,depths/*@desktop*/,null,sunDir/*@end*/),sea=grid(beachGrid,true,axis,depths,land.attributes.region.array)
+ const land=grid(beachGrid,false,axis,depths/*@desktop*/,null,sunDir,survey/*@end*/),sea=grid(beachGrid,true,axis,depths,land.attributes.region.array/*@desktop*/,null,survey/*@end*/)
  endSurvey()
  const ground=new T.Mesh(land,new T.ShaderMaterial({lights:true,uniforms:{...T.UniformsUtils.clone(T.UniformsLib.lights),...uniforms},vertexShader:terrainVS,fragmentShader:terrainFS}))
  ground.receiveShadow=true
@@ -475,7 +475,9 @@ export async function makeCoast(scene,sunDir,horizon,small=false,pending=loadCoa
  partition(parent,ground);partition(parent,ocean)
  
  const height=surface(beachGrid,land,axis)
- habitat(parent,height,small,aerial,uniforms,airCode)
+ habitat(parent,height,small,aerial,uniforms,airCode/*@desktop*/,survey/*@end*/)/*@desktop*/
+ survey?.skylineGroup(parent,uniforms,airCode)/*@end*/
  fabrication(parent,height)
- return {upgrade,/*@desktop*/laguna:uniforms.laguna,/*@end*/setSky(tex,shade){uniforms.cloudLight.value=shade;uniforms.skyCapture.value=tex;uniforms.hasSky.value=true},update(time,cam){uniforms.uSeconds.value=time;if(cam)parent.worldToLocal(uniforms.localEye.value.copy(cam.position))},ground,ocean}
+ return {upgrade,/*@desktop*/laguna:uniforms.laguna,/*@end*/setSky(tex,shade){uniforms.cloudLight.value=shade;uniforms.skyCapture.value=tex;uniforms.hasSky.value=true},update(time,cam){uniforms.uSeconds.value=time;if(cam)parent.worldToLocal(uniforms.localEye.value.copy(cam.position))/*@desktop*/
+   survey?.updateTufts?.(uniforms.localEye.value)/*@end*/},ground,ocean}
 }

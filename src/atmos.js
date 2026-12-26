@@ -362,7 +362,7 @@ export function makeAir(scene,renderer,sunDir){
   // Trace sunlight through the same cloud density as the visible sky.
   // Since the field advects as a whole the ground only needs to translate
   // this cache. A 9 km square is sufficient for the visible tidal flats.
-  const size=/*@desktop*/globalThis.spaceuVisuals?640:/*@end*/small?180:336
+  const size=/*@desktop*/globalThis.spaceuVisuals?1024:/*@end*/small?180:336
   const shade=new T.WebGLRenderTarget(size,size,{depthBuffer:false,stencilBuffer:false,
     minFilter:T.LinearFilter,magFilter:T.LinearFilter,generateMipmaps:false})
   shade.texture.name='Sun transmittance over the coastal plain'
@@ -370,7 +370,7 @@ export function makeAir(scene,renderer,sunDir){
   const sheet=new T.Mesh(new T.PlaneGeometry(2,2),new T.ShaderMaterial({
     uniforms:shared,toneMapped:false,depthTest:false,depthWrite:false,defines:{STEPS:16},
     vertexShader:`varying vec2 km;
-      void main(){ km=position.xy*4.5; gl_Position=vec4(position.xy,0.,1.); }`,
+      void main(){ km=position.xy*4.5;/*@desktop*/${globalThis.spaceuVisuals?'km=position.xy*14.;':''}/*@end*/ gl_Position=vec4(position.xy,0.,1.); }`,
     fragmentShader:volume+`
       varying vec2 km;
       void main(){
@@ -379,7 +379,7 @@ export function makeAir(scene,renderer,sunDir){
           float y=.77+.11*float(i);
           vec3 point=vec3(km.x,0.,km.y)+toSun*(y/toSun.y);
           float f=cloudShape(point);
-          opacitySum+=smoothstep(-.022,.098,f);
+          /*@desktop*/${globalThis.spaceuVisuals?'f+=.046;':''}/*@end*/opacitySum+=smoothstep(-.022,.098,f);
         }
         float trans=exp(-opacitySum*.52);
         gl_FragColor=vec4(trans,trans,trans,1.);

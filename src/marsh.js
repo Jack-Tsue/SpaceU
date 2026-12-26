@@ -4,7 +4,7 @@ import {tide,curvature,shoreAt,padRange,roadRange} from './survey.js'
 // Bare earth has no canopy. Use the surveyed ground triangles under each
 // sample as a root plane, with separate continuous masses of dune and marsh
 // vegetation. In particular the white sand between the low ridges stays clear.
-export function habitat(parent,at,small,aerial,uniforms,airCode){
+export function habitat(parent,at,small,aerial,uniforms,airCode/*@desktop*/,survey/*@end*/){
   const {abs,min,max,floor}=Math
   const clamp=x=>min(1,max(0,x))
   const lerp=(a,b,t)=>a+(b-a)*t
@@ -47,11 +47,20 @@ export function habitat(parent,at,small,aerial,uniforms,airCode){
         const margin=clamp(min(u/35,v/30,(1000-v)/55))
         green=lerp(green,foliage,margin)
       }
-      const cover=green*edge
+      /*@desktop*/const crown=survey?.canopy(x,z)??-1
+      if(survey)green=survey.growth(x,z)
+      /*@end*/const cover=green*edge
       const thick=clamp(.96*cover+.51*b+.27*a+.44*c-.68)
       summer=clamp(1.-.81*green+.51*a+.19*b-.29)
       light=.67+.46*a+.36*c+.29*random()
-      if(cover>.053&&thick>.095){
+      /*@desktop*/if(survey&&crown>=0){
+        // Where LiDAR has first returns use measured clump heights, with
+        // the near-IR mask excluding slabs, sheds and paved strips.
+        const mass=crown*edge*clamp((green-.03)*4.5)
+        high=mass>.106?mass*(.81+.29*random()):-.26
+        summer=clamp(1.05-.86*green-.24*mass+.24*(a-.5))
+        if(high>.24&&random()<.34)close.push(k)
+      }else /*@end*/if(cover>.053&&thick>.095){
         high=(.22+1.35*thick)*(.38+.98*random())*(beach<96?.71:1)
         if(high>.28&&random()<(small?.14:.245)&&(beach<175||abs(z)<540&&x>-375))close.push(k)
       }
@@ -140,7 +149,12 @@ export function habitat(parent,at,small,aerial,uniforms,airCode){
     parent.add(mesh)
   }
 
-  // Wind-combed tufts break the skyline on the dune crests and near the berm.
+  /*@desktop*/if(survey){
+    const {scrubCells,addScrub,tuftCells,addTufts}=globalThis.spaceuVisuals.coastSurvey
+    survey.updateTufts=addTufts(T,parent,tuftCells(survey,at,padRange,roadRange,field),uniforms,airCode)
+    addScrub(T,parent,scrubCells(survey,at,padRange,roadRange),uniforms,airCode)
+  }
+  /*@end*/// Wind-combed tufts break the skyline on the dune crests and near the berm.
   // Each tuft shares its root with one of the actual canopy vertices.
   if(close.length){
     const count=close.length*2,positions=new Float32Array(count*9),colors=new Float32Array(count*9)

@@ -27,6 +27,44 @@
 - 沿海四个日照时刻分别计算水面反射和地面云影。高画质的近地跟拍镜头交错采样积云，依据风速和相机运动重投影相邻帧的云层，再用本帧附近的采样限制残影。切镜、重播跳转或窗口尺寸改变时重新采样。火箭、地面与仪表单独逐帧绘制。
 - 加载期间先绘制各关主要特效，并准备已有的点火和气流音效。可以在 [Mac 验收说明](../tools/mac/README.md#验收) 查看逐关测试方法、渲染尺寸和长帧统计口径。
 
+## 桌面版海岸地表
+
+第 1、4、7、8 关沿用同一片地表。起飞和塔架回收时，沙丘、盐沼和灌木会随视点产生视差。腹降到港口上空时可以辨认出伊莎贝尔港、南帕德里岛、跨海桥和两座防波堤。近区保留发射场原有的一米高程网格，外侧补入 16.384 公里见方的岸线和 40.96 公里见方的远景。地物按相同的 UTM 14N 坐标配准，参考位置为东距 684341 米、北距 2876643 米。
+
+影像、点云与高程来自不同年份。建筑按屋顶层级简化，没有逐栋复原，灌木按回波高度和光谱指数估算。近区矮草低于部分点云的分辨能力，按地被密度、地势与工程边界生成草簇，草叶能在日光下投影。工程区仍按游戏场景平整。浅滩、浪花和航道颜色随离岸距离、太阳与云影变化，水深和流速为视觉近似。该场景无法反映某次发射当天的实际施工进度、海况与潮位。
+
+| 地表文件 | 数据来源 | 游戏中可见的细节 |
+|---|---|---|
+| `geo/scrub.jpg`、`geo/delta.jpg` | [USDA NAIP 2022，Texas Geographic Information Office](https://imagery.geographic.texas.gov/server/rest/services/NAIP/NAIP22_NCCIR_60cm/ImageServer) · [数据使用说明](https://geographic.texas.gov/texas-imagery-service) | 原始采样间隔 60 厘米。近区和港区分别重采样为 1.25 米和 4 米，提供漫反射参考。 |
+| `geo/banks.deflate` | [USGS 3DEP Lower Rio Grande](https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/1m/Projects/TX_LowerRioGrande_D22/TIFF/USGS_1M_14_x68y289_TX_LowerRioGrande_D22.tif)、[USGS South Texas B8](https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/1m/Projects/TX_South_B8_2018/TIFF/USGS_one_meter_x68y289_TX_South_B8_2018.tif)、上述 NAIP 和 Sentinel-2A 的近红外数据 | 裸地起伏、潮滩边界、岸距与地被密度。低洼积水由地形和水面共同绘制。 |
+| `geo/brush.deflate` | [NOAA NGS 海岸激光雷达，2022 年 11 月](https://noaa-nos-coastal-lidar-pds.s3.amazonaws.com/laz/geoid18/14636/index.html) | 2 公里见方的一米冠层高度，控制灌木簇的分布、体积和地表遮光。 |
+| `geo/harbor.deflate` | [USGS South Texas 2018，NOAA Digital Coast 托管](https://noaa-nos-coastal-lidar-pds.s3.amazonaws.com/laz/geoid18/8841/index.html) | 从高程回波提取 105 个桥面采样点和 2016 个屋顶层级。桥墩、防波堤和屋面细节按近似形状构建。 |
+| `geo/region.deflate` | [Sentinel-2A 近红外 B08](https://sentinel-cogs.s3.us-west-2.amazonaws.com/sentinel-s2-l2a-cogs/14/R/PP/2026/1/S2A_14RPP_20260102_0_L2A/B08.tif)、[Copernicus GLO-30](https://registry.opendata.aws/copernicus-dem/) | 采用 10 米水陆分界和 30 米地表模型，延续河口、沙洲和泻湖的外缘。 |
+
+[Copernicus DEM 署名要求](https://dataspace.copernicus.eu/explore-data/data-collections/copernicus-contributing-missions/collections-description/COP-DEM)
+
+> produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved.
+
+### 可选的离线重建
+
+常规开发和打包直接使用仓库里的 JPEG 和压缩数据，无需下载原始测绘资料。重建时在本地工作目录准备以下文件。目录名可自定，下文使用 `input`。所有选区均按米计，按西、南、东、北排列。
+
+1. 用上述 NAIP 服务的 `exportImage` 请求四波段 TIFF，使用 EPSG 32614、双线性采样和波段 0、1、2、3。每个选区等分为 2 × 2 幅 2048 × 2048 栅格，按坐标拼成一张 4096 × 4096 的 GeoTIFF。`delta.tif` 的选区为 `672053,2872547,688437,2888931`，`scrub.tif` 为 `680757,2875107,685877,2880227`。
+2. 从上表的 USGS 图幅链接替换文件名中的坐标。Lower Rio Grande D22 的 `x67y288`、`x67y289`、`x68y288`、`x68y289` 各命名为对应的 `x…y….tif`。South Texas B8 的 `x67y289`、`x68y289` 分别命名为 `south67.tif`、`south68.tif`。六幅均保留源数据的 6 米缓冲区。
+3. 将表中 B08 保存为 `NIR.tif`。GLO-30 的 `N25_00_W098_00` 和 `N26_00_W098_00` 分别保存为 `DSM25.tif` 和 `DSM26.tif`。
+4. 将两组 GEOID18 点云按原名放入 `input/laz`。2018 年的 21 幅编号见 [returns.py](../geo/returns.py) 中的 `TILES`。2022 年的 16 幅对应 `683000,2876000,685000,2878000` 范围，每幅边长 500 米。
+
+在仓库根目录使用独立 Python 3.12 环境。以下命令把结果保存到单独的输出目录。GDAL、GEOS、JPEG 与压缩库的版本可能影响编码结果。
+
+```sh
+python -m pip install numpy==2.5.5 scipy==1.18.1 rasterio==1.5.2 laspy==2.7.0 lazrs==0.9.0 shapely==2.2.0
+mkdir -p output
+python geo/estuary.py input output
+python geo/returns.py input output
+rio stack input/delta.tif --bidx 1..3 -f JPEG --co QUALITY=90 -o output/delta.jpg
+rio stack input/scrub.tif --bidx 1..3 -f JPEG --co QUALITY=92 -o output/scrub.jpg
+```
+
 ## 地理数据和署名
 
 **Contains modified Copernicus Sentinel data (2026).** [使用条款](https://dataspace.copernicus.eu/terms-and-conditions) · [Sentinel-2 L2A 云优化数据集](https://registry.opendata.aws/sentinel-2-l2a-cogs/)

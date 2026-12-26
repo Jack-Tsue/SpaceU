@@ -92,6 +92,7 @@ Earn one star to advance and two more for optional targets. Each difficulty has 
 
 ## 实景数据与精度
 
+- Mac 和 Windows 版在博卡奇卡沿岸增加实测地势、灌木、港区建筑和高架桥。第 1 关起飞和第 7 关腹降时可按 C 换机位观察。详见[地表数据、署名和离线重建方法](docs/FLIGHT16.md#桌面版海岸地表)。
 - 近景采用 [NOAA / NODD 2026 年 1 月博卡奇卡航片](https://commons.wikimedia.org/wiki/File:2026_Pre_Event-GC2601a_OB_N_RGB-raw-186534_0118261858396_092_RGB1.jpg)，公共领域。原图 14,204 × 10,652，经方向校正、区域裁取和重采样。全幅纹理 3,072 × 4,096，发射场局部 3,840 × 2,158，约覆盖 783 × 440 米。参考了[场区裁幅](https://commons.wikimedia.org/wiki/File:SpaceX_Starbase_Launch_Site_Early_2026.jpg)。
 - 外围卫星图使用 [SpaceX’s Starbase – 2023-09-13](https://commons.wikimedia.org/wiki/File:SpaceX%27s_Starbase_-_2023-09-13_(53343662904).jpg)，© SpaceFrom.Space，[CC BY 2.0](https://creativecommons.org/licenses/by/2.0/)。本作使用缩小版，经过旋转、近似配准、裁切、着色并与其他影像混合。实机截图也使用了这些数据。分发时请保留上述署名和许可链接。
 - 更远处采用 [NASA/JSC，ISS067-E-373247](https://science.nasa.gov/earth/earth-observatory/rio-grande-meet-the-gulf-of-mexico-150863/) 的空间站摄影缩小版，做颜色和轮廓过渡。天空、云层、近海波浪、烟尘和光照由游戏实时绘制。

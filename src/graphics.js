@@ -34,7 +34,8 @@ export function readCorners(k,i,j,out){
  out[0]=a[off];out[1]=a[off+1];out[2]=a[off+nx];out[3]=a[off+nx+1]
  return !!(out[0]&&out[1]&&out[2]&&out[3])
 }
-export function endSurvey(){}
+export function endSurvey(){}/*@desktop*/
+export const closeElevation=()=>raw[0]/*@end*/
 
 export function downloadPhoto(canvas,selected){
 /*@desktop*/ if(globalThis.spaceuVisuals&&globalThis.webkit?.messageHandlers?.saveImage){

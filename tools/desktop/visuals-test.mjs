@@ -17,6 +17,9 @@ import {orbitLighting} from './planet.js'
 import {frameStages,hullCamera,dispenserCamera,trackingShot} from './optics.js'
 import {makeFlightPlumes,plumeState} from './engines.js'
 import {createHash} from 'node:crypto'
+import {deflateSync} from 'node:zlib'
+import {decode,inflate,surveyMesh,scrubCells,tuftCells,addTufts} from './estuary.js'
+import {structures} from './harbor.js'
 function rig(){
  const dataset={},host={platform:'mac',mode:'auto',gpuTier:'high',refreshHz:120}
  let update,redraws=0
@@ -654,6 +657,89 @@ test('plumes share nozzle centres, distinguish pressure, and shut down without g
   }finally{delete globalThis.spaceuVisuals}
 })
 
+const geoFile=name=>readFileSync('geo/'+name,'base64')
+test('desktop coastal surveys follow the same datum from the launch mount out to the estuary',async()=>{
+ const local=await decode(geoFile('banks.deflate')),outer=await decode(geoFile('region.deflate'),1)
+ const {extend,growth,refine}=surveyMesh(local,outer)
+ const c=Math.cos(.078),s=Math.sin(.078)
+ const sample=(e,n)=>extend(c*e+s*n,s*e-c*n,0,[0,0,0])
+ // The launch site still uses the original one-metre survey and local grading.
+ assert.deepEqual(extend(0,0,-2.45,[1.7,440,0]),[1.7,440,0])
+ const beach=sample(0,8400),lagoon=sample(-935,8500),gulf=sample(2200,8400)
+ assert.ok(beach[0]>1&&beach[1]>0&&beach[2]===1)
+ assert.ok(lagoon[0]<0&&lagoon[1]>0)
+ assert.ok(gulf[0]<-3&&gulf[1]<0)
+ assert.ok(sample(-17000,6000)[0]>0&&sample(2000,-9300)[0]<0)
+ for(const e of [-20341,-12288,-12280,0,4088,4096,20619]){
+   for(const n of [-20563,-4096,-4088,0,12280,12288,20397]){
+     assert.ok(sample(e,n).every(Number.isFinite))
+     const cover=growth(c*e+s*n,s*e-c*n)
+     assert.ok(cover>=0&&cover<=1)
+   }
+ }
+ const src=[-15000,-8800,-8000,-7000,-5100,-3400,-2100,0]
+ const {axis,beachGrid}=refine({axis:src,beachGrid:src})
+ for(const grid of [axis,beachGrid]){
+   assert.ok(src.every(t=>grid.includes(t)))
+   assert.ok(grid.every((v,i)=>!i||v>grid[i-1]))
+   assert.ok(grid.length>src.length)
+ }
+ await assert.rejects(decode(deflateSync(Buffer.from([1,2])).toString('base64')),/Invalid estuary/)
+})
+test('the crossing is continuous, with distinct measured roof tiers and valid canopy relief',async()=>{
+ const bytes=await inflate(geoFile('harbor.deflate'))
+ const {bridge,roofs}=structures(bytes)
+ assert.equal(bridge.length,105)
+ assert.equal(roofs.length,2016)
+ assert.equal(bridge.at(-1)[0]-bridge[0][0],3640)
+ for(const [i,[x,,height]] of bridge.slice(1).entries()){
+   assert.equal(x-bridge[i][0],35)
+   assert.ok(height>0&&Math.abs(height-bridge[i][2])<2)
+ }
+ assert.ok(roofs.every(([,north,w,d,yaw,h])=>north<0&&w>=4&&d>=4&&h>0&&Math.abs(yaw)<=Math.PI+.001))
+ assert.ok(roofs.some(r=>r[5]>90)&&roofs.some(r=>r[5]<8))
+ assert.throws(()=>structures(bytes.subarray(2)),/Invalid coastal skyline/)
+ const cover=await inflate(geoFile('brush.deflate'))
+ assert.equal(cover.length,2000*2000)
+ assert.ok(cover.every(h=>h<=64)&&cover.some(h=>h>28))
+})
+test('scrub roots stay anchored and leave roads, concrete and water clear',()=>{
+ const survey={canopy:(x,z)=>Math.abs(x)<44&&Math.abs(z)<44?2:0,growth:()=>.97}
+ const plant=()=>scrubCells(survey,(x,z)=>x<0?-3:.24,(x,z)=>Math.abs(z),x=>Math.abs(x))
+ const groups=plant(),flat=groups.flat()
+ assert.deepEqual(groups,plant())
+ assert.ok(flat.length>100&&flat.length%8===0)
+ for(let i=0;i<flat.length;i+=8){
+   assert.ok(flat[i]>=13&&Math.abs(flat[i+2])>=10)
+   assert.equal(flat[i+1],.24)
+   assert.ok(flat[i+3]>0&&flat[i+3]<2.2)
+ }
+})
+
+test('short salt grass fills low canopy pockets, fades with altitude and stays off service roads',()=>{
+ const area=(x,z)=>Math.abs(x)<38&&Math.abs(z)<39
+ const survey={canopy:(x,z)=>z>22?1:0,growth:(x,z)=>area(x,z)?.87:0}
+ const sample=()=>tuftCells(survey,(x,z)=>x<0?-2.415:-1.1,(x,z)=>Math.abs(z),x=>Math.abs(x),()=>.75)
+ const cells=sample()
+ assert.ok(cells.length>800&&cells.length%8===0)
+ assert.deepEqual(cells,sample())
+ for(let i=0;i<cells.length;i+=8){
+   const [x,y,z,h]=cells.slice(i,i+4)
+   assert.ok(area(x,z)&&x>=13&&Math.abs(z)>=11&&z<=22)
+   assert.ok(y===-1.1&&h>.05&&h<.8)
+ }
+ const parent=new T.Group(),eye=new T.Vector3()
+ const update=addTufts(T,parent,cells,{},'')
+ const [mesh]=parent.children
+ assert.equal(mesh.count,cells.length/8)
+ assert.ok(mesh.castShadow&&mesh.boundingSphere.radius>0)
+ update(eye.set(0,50,200))
+ assert.ok(mesh.visible)
+ update(eye.set(0,1000,0))
+ assert.ok(!mesh.visible)
+ assert.equal(addTufts(T,parent,[],{},''),undefined)
+})
+
 test('browser compilation excludes only labeled desktop sections and rejects invalid nesting',()=>{
  assert.equal(browserSource('foo/*@desktop*/ - i/*@end*/+bar'),'foo+bar')
  for(const bad of ['/*@end*/','/*@desktop*/','/*@desktop*//*@desktop*//*@end*/'])assert.throws(()=>browserSource(bad))
@@ -661,7 +747,8 @@ test('browser compilation excludes only labeled desktop sections and rejects inv
 test('desktop has dedicated renderer and shader paths, neither web target contains these hooks',()=>{
  const html=f=>readFileSync(f,'utf8'),desktop=html('build/desktop/index.html')
  for(const label of ['spaceuDesktop','cloudSteps','surfaceDetail','capillary','spaceu-host','spaceuCamera','steelCourses','sunScreen','earthAlbedo','groundHeat','Deluge steam and ejecta',
-   'Cryogenic condensation','Interstage lateral exhaust','Gulf cumulus from above','nightAtlas','Contains modified Copernicus Sentinel data (2026)']){
+   'Cryogenic condensation','Interstage lateral exhaust','Gulf cumulus from above','nightAtlas','Contains modified Copernicus Sentinel data (2026)',
+   'Salt scrub / first returns','Salt grass / short cover','Brazos Santiago Pass / Port Isabel / South Padre Island','produced using Copernicus WorldDEM-30']){
    assert.ok(desktop.includes(label),label)
    for(const path of ['dist/index.html','build/taptap/scene.js','build/taptap/spaceu.js'])assert.ok(!html(path).includes(label),path+' · '+label)
  }
