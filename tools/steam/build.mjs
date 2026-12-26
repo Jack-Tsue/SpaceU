@@ -6,6 +6,7 @@ import {copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSyn
 import {dirname, resolve, join} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {parseArgs} from 'node:util'
+import {mirrorArtifact} from '../gate.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const root = resolve(here,'../..')
@@ -121,13 +122,19 @@ try{
   }
   list(output)
   writeFileSync(join(output,'SHA256SUMS'),files.join('\n')+'\n')
-  if(existsSync(target)){
-    if(!existsSync(join(target,'candidate.json')))throw Error('Refusing to replace unknown output '+target)
-    renameSync(target,join(temp,'old'))
-  }
-  try{renameSync(output,target)}catch(e){
-    if(existsSync(join(temp,'old')))renameSync(join(temp,'old'),target)
-    throw e
+  if(existsSync(target)&&!existsSync(join(target,'candidate.json')))
+    throw Error('Refusing to replace unknown output '+target)
+  if(!args.windows&&!args['test-dir']){
+    // This tree is hashed before and after the full test suite. Keep
+    // directory identities stable in cloud-synced working copies.
+    mirrorArtifact(output,target)
+  }else{
+    // Install each complete Windows runtime as one unit.
+    if(existsSync(target))renameSync(target,join(temp,'old'))
+    try{renameSync(output,target)}catch(e){
+      if(existsSync(join(temp,'old')))renameSync(join(temp,'old'),target)
+      throw e
+    }
   }
   console.log('SpaceU '+game.version+' · '+(args.windows?'Windows x64 candidate':'app-only (no runtime)')+' · '+target)
 }finally{rmSync(temp,{recursive:true,force:true})}

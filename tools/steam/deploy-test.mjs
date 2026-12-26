@@ -5,6 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import {createHash} from 'node:crypto'
 import {buildId,deploy} from './deploy.mjs'
+import {mirrorArtifact} from '../gate.mjs'
 
 const sha=data=>createHash('sha256').update(data).digest('hex')
 const head='1'.repeat(40),version='2.5.0',app='content/resources/app/'
@@ -56,6 +57,34 @@ function fixture(t){
  refresh()
  return {file,write,options,env,files,refresh,meta,report}
 }
+test('keep app staging stable across repeated builds in a synced folder',t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'spaceu-mirror-'))
+ t.after(()=>fs.rmSync(dir,{recursive:true,force:true}))
+ const src=path.join(dir,'candidate'),dest=path.join(dir,'build','steam-app')
+ fs.mkdirSync(path.join(src,'content'),{recursive:true})
+ fs.writeFileSync(path.join(src,'candidate.json'),'{}')
+ fs.writeFileSync(path.join(src,'content','resource'),'a')
+ mirrorArtifact(src,dest)
+ const metadata=path.join(dest,'candidate.json')
+ fs.utimesSync(metadata,1000000,1000000)
+ const before=fs.statSync(dest)
+ fs.writeFileSync(path.join(dest,'candidate 2.json'),'stale')
+ fs.mkdirSync(path.join(dest,'content 2'))
+ fs.writeFileSync(path.join(src,'content','resource'),'b')
+ mirrorArtifact(src,dest)
+ assert.equal(fs.statSync(dest).ino,before.ino)
+ assert.equal(fs.statSync(metadata).mtimeMs,1000000000)
+ assert.deepEqual(fs.readdirSync(dest).sort(),['candidate.json','content'])
+ assert.equal(fs.readFileSync(path.join(dest,'content','resource'),'utf8'),'b')
+ for(const dst of ['play','build/steam','build','release'])
+   assert.throws(()=>mirrorArtifact(src,path.join(dir,dst)),/disposable/)
+ if(process.platform!=='win32'){
+   fs.unlinkSync(metadata)
+   fs.symlinkSync(path.join(src,'candidate.json'),metadata)
+   assert.throws(()=>mirrorArtifact(src,dest),/regular build file/)
+ }
+})
+
 test('offline preview needs neither credentials nor SteamCMD and cannot upload sample IDs',t=>{
  const {options,env,file,report}=fixture(t)
  Object.assign(env,{STEAM_APP_ID:'1000000001',STEAM_DEPOT_ID:'1000000002'})

@@ -1,4 +1,5 @@
 import {prepareBrowser} from '../tools/browser-source.mjs'
+import {mirrorArtifact} from '../tools/gate.mjs'
 import {encode} from './mesh-codec.js'
 import {terrain} from './dem.mjs'
 import fs from 'node:fs'
@@ -27,27 +28,6 @@ function writePacked(name,computed){
  if(process.env.CI||process.env.GITHUB_ACTIONS)throw Error('Refresh and commit '+canonical+' with npm run build:taptap')
  fs.writeFileSync(canonical,computed)
  out(name,computed)
-}
-// Mirror only the disposable artifact. Replacing the entire directory can
-// make a sync client restore "file 2.ext" copies while the tests are running.
-// Keep unchanged files intact. Never prune play/ or its private CLI binding.
-function mirrorArtifact(from,to){
- const root=fs.lstatSync(to,{throwIfNoEntry:false})
- if(root&&!root.isDirectory())throw Error('Expected a build directory')
- fs.mkdirSync(to,{recursive:true})
- const names=new Set(fs.readdirSync(from))
- for(const name of fs.readdirSync(to)){
-   if(!names.has(name))fs.rmSync(path.join(to,name),{recursive:true,force:true})
- }
- for(const name of names){
-   const src=path.join(from,name),dest=path.join(to,name)
-   const input=fs.lstatSync(src)
-   if(input.isDirectory()){mirrorArtifact(src,dest);continue}
-   const file=fs.lstatSync(dest,{throwIfNoEntry:false})
-   if(!input.isFile()||(file&&!file.isFile()))throw Error('Expected a regular build file')
-   if(file&&file.size===input.size&&fs.readFileSync(src).equals(fs.readFileSync(dest)))continue
-   fs.copyFileSync(src,dest)
- }
 }
 const json=(f,v)=>out(f,JSON.stringify(v))
 try {

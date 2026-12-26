@@ -1,10 +1,40 @@
 import fs from 'node:fs'
+import path from 'node:path'
 import {createHash} from 'node:crypto'
 import assert from 'node:assert/strict'
 import {execFileSync} from 'node:child_process'
 export const read=p=>JSON.parse(fs.readFileSync(p,'utf8'))
 export const write=(p,v)=>fs.writeFileSync(p,JSON.stringify(v,null,2)+'\n')
 export const checksum=p=>createHash('sha256').update(fs.readFileSync(p)).digest('hex')
+// Only refresh disposable build outputs. Replacing the directory itself
+// can cause a cloud sync client to restore duplicate "file 2" entries while
+// the campaign tests are running. Keep unchanged files and directories.
+export function mirrorArtifact(from,to){
+ const dest=path.resolve(to),dir=path.dirname(dest)
+ if(path.basename(dir)!=='build'||!['taptap','steam-app'].includes(path.basename(dest)))
+   throw Error('Expected a disposable build target')
+ const parent=fs.lstatSync(dir,{throwIfNoEntry:false})
+ if(parent&&!parent.isDirectory())throw Error('Expected a build directory')
+ copyArtifact(from,dest)
+}
+function copyArtifact(from,to){
+ const root=fs.lstatSync(to,{throwIfNoEntry:false})
+ if(root&&!root.isDirectory())throw Error('Expected a build directory')
+ fs.mkdirSync(to,{recursive:true})
+ const names=new Set(fs.readdirSync(from))
+ for(const name of fs.readdirSync(to)){
+   if(!names.has(name))fs.rmSync(path.join(to,name),{recursive:true,force:true})
+ }
+ for(const name of names){
+   const src=path.join(from,name),dest=path.join(to,name)
+   const input=fs.lstatSync(src)
+   if(input.isDirectory()){copyArtifact(src,dest);continue}
+   const file=fs.lstatSync(dest,{throwIfNoEntry:false})
+   if(!input.isFile()||(file&&(!file.isFile()||file.nlink!==1)))throw Error('Expected a regular build file')
+   if(file&&file.size===input.size&&fs.readFileSync(src).equals(fs.readFileSync(dest)))continue
+   fs.copyFileSync(src,dest)
+ }
+}
 export function files(dir){
  const names=[]
  function walk(prefix){
