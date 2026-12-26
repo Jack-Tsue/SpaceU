@@ -159,7 +159,7 @@ export function waterFragment(airCode){
    float lagoon=1.-gulf;
    float fetch=lagoon*smoothstep(.001,.039,inDepth)*(.69+.43*bank.b);
    slope+=fetch*(.147*(chop.rg*slant)+.036*gust.rb+.026*bank.rg);
-   if(surfaceDetail>.35 && pixelSpan<3.){
+   if(fetch>0. && surfaceDetail>.35 && pixelSpan<3.){
      vec2 uv=(turn*(p+bank.gb*7.)+current*.59)/61.;
      vec2 crossing=textureLod(spectrum,uv,max(0.,log2(max(.001,pixelSpan)*4.20))).rg-.502;
      slope+=crossing*turn*(.071*surfaceDetail*fetch*(1.-smoothstep(.7,3.,pixelSpan)));
@@ -236,7 +236,13 @@ export function waterFragment(airCode){
    `:''}/*@end*/sea+=vec3(1.,.638,.335)*spec*(.16+.84*cloud)*(.76+a.z+b.g*.44);
    // The white lip rides the front face. Froth lingers behind the lip,
    // stretches alongshore and drains through moving holes and channels.
-   vec3 packetA=packet(p,d,t);
+   /*@desktop*/${globalThis.spaceuVisuals?`
+   // Beyond the outer bar there is no uprush or depth-limited breaker.
+   // Keep the spectrum, irregular whitecaps, sediment and light response.
+   vec4 surf=vec4(0.);
+   float cover=1.;
+   if(d<216.){
+   `:''}/*@end*/vec3 packetA=packet(p,d,t);
    float phi=packetA.x+.63*gust.x+.24*gust.z+.29*a.z+.175*b.z+.35*sin(.06*d-.055*p.y+.18*t);
    float offshore=bar(d,121.+14.*sin(.007*p.y)+bank.y*27.,34.);
    float power=.58*packetA.z+.29*gust.b+.24*bank.b+.14*cos(packetA.y)+.235*offshore+.12*inner+.195;
@@ -255,7 +261,12 @@ export function waterFragment(airCode){
    froth*=1.-.73*swash;
    froth+=bar(waterline,.047,.062)*(.59+.32*gust.y+.124*wash)*swash;
    froth+=bar(d+1.9*gust.r+1.57*a.z,1.2,5.)*(.20+.11*wash+.248*gust.y);
-   // Whitewater is an aerated web, interrupted by lanes of returning water.
+   /*@desktop*/${globalThis.spaceuVisuals?`
+     surf=vec4(lip,tail,energy,froth);
+     cover=runup;
+   }
+   float lip=surf.x,tail=surf.y,energy=surf.z,froth=surf.w,runup=cover;
+   `:''}/*@end*/// Whitewater is an aerated web, interrupted by lanes of returning water.
    vec4 net=wind((turn*(p+current*.7)+vec2(b.z,.7*a.r)+.23*c.gb)/24.);
    float rill=smoothstep(.078,.39,.7*a.z-.69*b.x+.57*net.z);
    froth*=1.-rill*.45;
@@ -312,12 +323,13 @@ export function waterFragment(airCode){
    // Keep the moving near mesh then hand the smaller inlets to the
    // pixel-accurate 4 m survey before the knots grow wider than the banks.
    vec2 shoreUV=banksUV(eastSouth(p));
-   vec2 sampleBank=texture2D(estuary,shoreUV).rg;
+   vec2 shoreDx=dFdx(shoreUV),shoreDy=dFdy(shoreUV);
    // Only fade inland. Keep the Gulf opaque through the pass, where
    // the submerged shelf has been culled.
    float estuarine=smoothstep(36.,125.,field.x);
    float sheltered=estuarine*smoothstep(480.,1480.,length(p));
    if(sheltered>.001){
+     vec2 sampleBank=textureGrad(estuary,shoreUV,shoreDx,shoreDy).rg;
      float opticalDepth=clamp(1.-sampleBank.g*(255./120.),0.,1.);
      sea=mix(sea,tidalSurface(p,view,t,sunTrack(view),opticalDepth,cloud),sheltered);
    }

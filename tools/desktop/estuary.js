@@ -230,10 +230,15 @@ export const waterFirst=`
    float wetBank=mix(clamp((61.-regionalData)/53.,0.,1.),clamp(1.-measured.g*(255./120.),0.,1.),regionWeight);
    float inlet=rim*channel*max(passFlow(utm),smoothstep(36.,125.,field.x));
    float openWater=inlet*smoothstep(990.,1720.,length(p));
-   vec2 districtUV=(utm+vec2(7680.,12800.))/vec2(9216.,6144.);
-   vec2 contact=texture2D(buildingShadow,districtUV).rg;
+   // Capture the pixel footprint in survey metres before the water/land
+   // split. Each survey below converts it to its own UV scale and bias.
+   vec2 dx=dFdx(utm),dy=dFdy(utm);
+   vec2 district=vec2(9216.,6144.);
+   vec2 districtUV=(utm+vec2(7680.,12800.))/district;
+   float port=gate(districtUV,.008);
+   vec2 contact=port>0.?textureGrad(buildingShadow,districtUV,dx/district,dy/district).rg:vec2(0.);
    float umbra=mix(contact.r,contact.g,smoothstep(.45,.59,sunlight.y));
-   vec3 contactShade=gate(districtUV,.008)*umbra*vec3(.66,.60,.48);
+   vec3 contactShade=port*umbra*vec3(.66,.60,.48);
    if(openWater>.999){
      float cloud=illumination(p,uSeconds);
      vec3 flow=tidalSurface(p,dir,uSeconds,sunTrack(dir),wetBank,cloud);
@@ -247,19 +252,27 @@ export const waterFirst=`
 export const groundMaterial=`
    vec2 fine=(utm+vec2(3584.,3584.))/5120.;
    vec2 brushUV=(utm+vec2(1341.,1357.))/2000.;
-   float brushHeight=texture2D(brush,brushUV).r*12.75;
    float scanned=gate(brushUV,.055);
+   float brushHeight=scanned>0.?textureGrad(brush,brushUV,dx/2000.,dy/2000.).r*12.75:0.;
    vec2 regionalUV=vec2(reg.x,1.-reg.y);
-   vec3 outer=texture2D(laguna,regionalUV,-.22).rgb;
+   vec2 outerScale=vec2(1.,-1.)*exp2(-.22)/40960.;
+   vec3 outer=regionWeight<1.?textureGrad(laguna,regionalUV,dx*outerScale,dy*outerScale).rgb:vec3(0.);
    float reserved=max(engineering,1.-smoothstep(14.,60.,length(p)));
    float natural=rim*(1.-reserved);
    float groundHeight=mix((regionalData-64.)/9.,measured.r*12.75-1.6,regionWeight);
    float growth=clamp((measured.g*255.-128.)/120.,0.,1.);
    float dark=1.-smoothstep(.14,.47,dot(outer,luma));
    growth=mix((.13+.28*dark+.38*smoothstep(-.017,.048,outer.g-outer.r))*dark,growth,regionWeight);
-   vec3 albedo=texture2D(deltaPhoto,bank,-.16).rgb;
-   vec3 closeAlbedo=texture2D(scrubPhoto,fine,-.33).rgb;
-   albedo=mix(albedo,closeAlbedo,gate(fine,.069));
+   // Preserve the photographic blend in the overlap. Outside each
+   // survey skip clamped anisotropic samples. Use explicit gradients so
+   // neighbouring pixels can select different levels without a seam.
+   float inset=gate(fine,.069);
+   vec3 albedo=vec3(0.);
+   if(regionWeight>0.){
+     float wide=exp2(-.16)/16384.,core=exp2(-.33)/5120.;
+     if(inset<1.)albedo=textureGrad(deltaPhoto,bank,dx*wide,dy*wide).rgb;
+     if(inset>0.)albedo=mix(albedo,textureGrad(scrubPhoto,fine,dx*core,dy*core).rgb,inset);
+   }
    albedo=mix(mix(outer,vec3(dot(outer,luma)),.35)*vec3(.71,.81,.85),albedo,regionWeight);
    // Keep the surveyed changes in soil colour and curving sand ridges.
    // Suppress baked shadows, water marks and summer vegetation saturation.
@@ -293,7 +306,7 @@ export const groundMaterial=`
    // the pad, then resolve the district DEM and the salt-grass canopy.
    vec2 lidar=(utm+1024.5)/2049.;
    float precise=gate(lidar,.12)*(1.-smoothstep(1.85,5.6,footprint));
-   float closeHeight=texture2D(dunes,lidar).r*12.75-1.235;
+   float closeHeight=precise>0.?textureGrad(dunes,lidar,dx/2049.,dy/2049.).r*12.75-1.235:0.;
    float measuredY=mix(groundHeight,closeHeight,precise);
    float terrestrial=natural*(1.-coast)*(1.-channel);
    float coverY=(.18+.85*growth)*alive*(1.+.51*clumps+.18*wind);
@@ -301,12 +314,14 @@ export const groundMaterial=`
    float residual=clamp(measuredY-low,-2.9,2.9);
    // Short rays pick up cast shadow beyond the pad's shadow camera.
    // Only compare heights in metres within the point-return footprint.
-   vec2 lightStep=eastSouth(sunlight.xz)/sunlight.y;
-   vec2 upSlope=brushUV+lightStep*.00048;
-   float blocker=12.75*texture2D(brush,upSlope).r;
-   float other=12.75*texture2D(brush,brushUV+lightStep*.00104).r;
-   float shadeLeaf=smoothstep(.13,.88,max(blocker-.83,other-1.77)-brushHeight);
-   micro*=1.-.52*shadeLeaf*scanned*terrestrial;
+   if(scanned>0.){
+     vec2 lightStep=eastSouth(sunlight.xz)/sunlight.y;
+     vec2 upSlope=brushUV+lightStep*.00048;
+     float blocker=12.75*textureGrad(brush,upSlope,dx/2000.,dy/2000.).r;
+     float other=12.75*textureGrad(brush,brushUV+lightStep*.00104,dx/2000.,dy/2000.).r;
+     float shadeLeaf=smoothstep(.13,.88,max(blocker-.83,other-1.77)-brushHeight);
+     micro*=1.-.52*shadeLeaf*scanned*terrestrial;
+   }
    bump+=terrestrial*(.95*residual+coverY)*(.73+.26*surfaceDetail);
    float lee=smoothstep(.34,.90,alive)*smoothstep(.08,.87,-drift.b+.51*a.g);
    micro*=1.-(.16*lee+.25*root)*terrestrial;
