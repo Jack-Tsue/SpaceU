@@ -220,11 +220,19 @@ export function addSite(scene){
   building(-192,-11.1,24,8.9,4.37,steel,3)
   building(124,-13,21,15,5.7,0x8c8885,2)
   building(-54,116,33,15,4.37,0x92948d,2)
-  function barrier(a,b,z,h=3){
+  /*@desktop*/const paving=globalThis.spaceuVisuals?.coastSurvey?.servicePaving?.(T)
+  /*@end*/function barrier(a,b,z,h=3){
     const n=Math.ceil((b-a)/4.3)
     for(let i=0;i<n;i++){
       const x=a+(i+.5)*(b-a)/n
-      add(x,h*.5,z,(b-a)/n-.09,h,.68,0x87867e,cube,paint)
+      /*@desktop*/if(paving&&z===-58&&Math.abs(x+244)<8){
+        // The north driveway crosses this blast wall. Leave a flush
+        // concrete threshold and preserve the two seeded colour samples.
+        add(x,.017,z,(b-a)/n-.09,.051,1.63,0xa49f95,cube,paint)
+        add(x,.047,z+.63,(b-a)/n-.19,.017,.15,0xc1af88,cube,paint)
+        continue
+      }
+      /*@end*/add(x,h*.5,z,(b-a)/n-.09,h,.68,0x87867e,cube,paint)
       add(x,.29,z,(b-a)/n-.04,.62,1.23,ash)
     }
   }
@@ -260,13 +268,14 @@ export function addSite(scene){
     for(let s of sides)add(x,h+.05,z+s*2.7,3.86,.16,.23,ash)
   }
   // Ground imagery carries the asphalt. Model its curbs and access ramps selectively.
-  function road(x,z,w,length,alpha=.0){
+  function road(x,z,w,length,alpha=.0){/*@desktop*/
+    paving?.border(point(x,0,z),angle+alpha,w,length)/*@end*/
     // The access strips fade into the photographic ground at each end.
     const n=Math.max(2,Math.round(length/5))
     for(let i=0;i<n;i++){
       const u=length*((i+.5)/n-.5),v=cos(alpha),s=sin(alpha)
       const shade=(i===0||i===n-1)?0xb1aea5:i%4===1?0x999891:0xa3a097
-      add(x+u*v,.036,z+u*s,length/n-.02,.064,w,shade,cube,paint,0,alpha)
+      add(x+u*v,.036,z+u*s,length/n-.02,.064,w,shade,cube,/*@desktop*/paving?.surface??/*@end*/paint,0,alpha)
       if(i>0&&i<n-1&&i%2===1)add(x+u*v,.088,z+u*s,2.22,.04,.145,0xc5ad79,cube,paint,0,alpha)
     }
     for(let s of sides){
@@ -346,6 +355,7 @@ export function addSite(scene){
   }))
   ao.rotation.x=-PI*.5;ao.position.set(W/S*.5-120,-.081,206-H/S*.5)
   ao.renderOrder=-2
-  site.add(ao)
+  site.add(ao)/*@desktop*/
+  paving?.finish(site)/*@end*/
   return site
 }

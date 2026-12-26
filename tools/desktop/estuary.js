@@ -6,6 +6,8 @@
 // covers Port Isabel, the ship channel, Boca Chica and South Padre.
 // Coordinates are UTM 14N east/south relative to the launch-mount datum.
 const size=4096,step=4
+import {yardSurface} from './service.js'
+export {servicePaving} from './service.js'
 export {scrubCells,addScrub,tuftCells,addTufts} from './scrub.js'
 import {structures,castHarbor,addHarbor} from './harbor.js'
 import {closeElevation} from '../../src/graphics.js'
@@ -335,6 +337,7 @@ export const groundMaterial=`
    soil+=local*(vec3(.035,.027,.012)*stalks*alive+vec3(.022,.021,.017)*gritShade*(1.-alive));
    micro*=1.+local*(.39*grainBed+.31*blades*alive-.18*stalks-.095*gritShade);
    bump+=local*(.032*grainBed+.061*blades*alive);
+   ${yardSurface}
 `
 
 export const waterOnTerrain=`

@@ -20,6 +20,9 @@ import {createHash} from 'node:crypto'
 import {deflateSync} from 'node:zlib'
 import {decode,inflate,surveyMesh,scrubCells,tuftCells,addTufts} from './estuary.js'
 import {structures} from './harbor.js'
+import {servicePaving} from './estuary.js'
+import {addSite} from '../../src/site.js'
+import {padRange} from '../../src/survey.js'
 function rig(){
  const dataset={},host={platform:'mac',mode:'auto',gpuTier:'high',refreshHz:120}
  let update,redraws=0
@@ -740,6 +743,55 @@ test('short salt grass fills low canopy pockets, fades with altitude and stays o
  assert.equal(addTufts(T,parent,[],{},''),undefined)
 })
 
+test('service paving is deterministic, stays on grade and clears the north gate',()=>{
+ const saved=globalThis.spaceuVisuals
+ const build=enabled=>{
+   try{
+     globalThis.spaceuVisuals=enabled?{coastSurvey:{servicePaving}}:undefined
+     const site=addSite(new T.Group())
+     site.updateMatrixWorld(true)
+     return site
+   }finally{
+     if(saved===undefined)delete globalThis.spaceuVisuals
+     else globalThis.spaceuVisuals=saved
+   }
+ }
+ const a=build(true),b=build(true),base=build(false)
+ const kerbs='Yard / precast curbs and drain inlets'
+ const g=a.getObjectByName(kerbs)
+ assert.equal(base.getObjectByName(kerbs),undefined)
+ assert.ok(g?.isInstancedMesh&&g.count>100&&g.castShadow&&g.receiveShadow)
+ assert.ok(g.boundingSphere.radius>0)
+ assert.deepEqual(g.instanceMatrix.array,b.getObjectByName(kerbs).instanceMatrix.array)
+ assert.deepEqual(g.instanceColor.array,b.getObjectByName(kerbs).instanceColor.array)
+ const m=new T.Matrix4(),p=new T.Vector3()
+ for(let i=0;i<g.count;i++){
+   g.getMatrixAt(i,m)
+   p.setFromMatrixPosition(m)
+   assert.ok(padRange(p.x,p.z)<=2&&p.y>-.12&&p.y<.10)
+   assert.ok(m.determinant()>0)
+ }
+ const paving=site=>site.children.find(x=>x.material?.name==='Yard / rolled asphalt')
+ const road=paving(a)
+ assert.ok(road?.isInstancedMesh&&road.count>50&&road.receiveShadow)
+ assert.equal(paving(base),undefined)
+ const map=road.material.map
+ assert.ok(map.isDataTexture&&map.generateMipmaps&&map===road.material.bumpMap)
+ assert.deepEqual(map.image.data,paving(b).material.map.image.data)
+ // Check the actual top faces, including the two outer wheel positions,
+ // in the same rotated frame as the blast wall. Flanking panels remain.
+ const top=u=>{
+   const c=Math.cos(.291),s=Math.sin(.291)
+   const at=new T.Vector3(299+c*u+58*s,8,-3+s*u-58*c)
+   const ray=new T.Raycaster(at,new T.Vector3(0,-1,0))
+   const hit=ray.intersectObject(a)[0]
+   assert.ok(hit,'gap in grade at '+u)
+   return hit.point.y
+ }
+ for(const u of [-248,-244,-240])assert.ok(top(u)<.15)
+ for(const u of [-257,-232])assert.ok(top(u)>3.8)
+})
+
 test('browser compilation excludes only labeled desktop sections and rejects invalid nesting',()=>{
  assert.equal(browserSource('foo/*@desktop*/ - i/*@end*/+bar'),'foo+bar')
  for(const bad of ['/*@end*/','/*@desktop*/','/*@desktop*//*@desktop*//*@end*/'])assert.throws(()=>browserSource(bad))
@@ -748,7 +800,7 @@ test('desktop has dedicated renderer and shader paths, neither web target contai
  const html=f=>readFileSync(f,'utf8'),desktop=html('build/desktop/index.html')
  for(const label of ['spaceuDesktop','cloudSteps','surfaceDetail','capillary','spaceu-host','spaceuCamera','steelCourses','sunScreen','earthAlbedo','groundHeat','Deluge steam and ejecta',
    'Cryogenic condensation','Interstage lateral exhaust','Gulf cumulus from above','nightAtlas','Contains modified Copernicus Sentinel data (2026)',
-   'Salt scrub / first returns','Salt grass / short cover','Brazos Santiago Pass / Port Isabel / South Padre Island','produced using Copernicus WorldDEM-30']){
+   'Yard / rolled asphalt','Yard / precast curbs and drain inlets','Salt scrub / first returns','Salt grass / short cover','Brazos Santiago Pass / Port Isabel / South Padre Island','produced using Copernicus WorldDEM-30']){
    assert.ok(desktop.includes(label),label)
    for(const path of ['dist/index.html','build/taptap/scene.js','build/taptap/spaceu.js'])assert.ok(!html(path).includes(label),path+' · '+label)
  }
